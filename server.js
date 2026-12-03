@@ -25,6 +25,7 @@ function makeDeck() {
   return shuffle(d);
 }
 function isOkey(t, okey) { return !!t && !t.falseJoker && t.color===okey.color && t.n===okey.n; }
+function isIndicator(t,room){return !!t&&!t.falseJoker&&t.color===room.indicator.color&&t.n===room.indicator.n;}
 function valueOf(t, okey) {
   // Sahte okey, gösterge taşının kendisidir; joker değildir.
   return t.falseJoker ? okey.n : t.n;
@@ -155,7 +156,7 @@ function startHand(room) {
   while(indicator.falseJoker){deck.unshift(indicator);indicator=deck.pop();}
   room.indicator=indicator;
   room.okey={color:indicator.color,n:indicator.n===13?1:indicator.n+1};
-  room.deck=deck;room.discard=[];room.tableMelds=[];room.turn=0;room.firstDiscardPending=true;room.lastOpenTotal=0;room.lastPairCount=0;room.pendingSidePenalty=null;room.firstDiscardPending=true;
+  room.deck=deck;room.discard=[];room.tableMelds=[];room.turn=0;room.firstDiscardPending=true;room.lastOpenTotal=0;room.lastPairCount=0;room.pendingSidePenalty=null;
   room.players.forEach((p,i)=>{
     p.hand=[];p.opened=false;p.openType=null;p.drew=false;
     for(let j=0;j<(i===0?22:21);j++)p.hand.push(room.deck.pop());
@@ -261,7 +262,7 @@ io.on("connection",socket=>{
     const pairCount=Array.isArray(pairIds)?pairIds.length/2:0;const requiredPairs=room.settings.scoringMode==="fold"&&room.lastPairCount?room.lastPairCount+1:5;if(!Array.isArray(pairIds)||pairIds.length<requiredPairs*2||pairIds.length%2!==0)return cb({ok:false,error:"Çift açmak için en az "+requiredPairs+" çift seçmelisin."});
     const tiles=pairIds.map(id=>p.hand.find(t=>t.id===id));
     if(tiles.some(t=>!t)||new Set(pairIds).size!==pairIds.length)return cb({ok:false,error:"Taş seçimi hatalı."});
-    for(let i=0;i<tiles.length;i+=2)if(!isPair(tiles[i],tiles[i+1])||isOkey(tiles[i],room.okey)||isOkey(tiles[i+1],room.okey))return cb({ok:false,error:"Gösterge çifte kullanılamaz; geçerli çiftler seçmelisin."});
+    for(let i=0;i<tiles.length;i+=2)if(!isPair(tiles[i],tiles[i+1])||isIndicator(tiles[i],room)||isIndicator(tiles[i+1],room))return cb({ok:false,error:"Gösterge çifte kullanılamaz; geçerli çiftler seçmelisin."});
     p.opened=true;p.openType="pairs";room.lastPairCount=pairCount;if(pairCount>=7)addPoints(room,room.players.indexOf(p),-101);p.hand=p.hand.filter(t=>!pairIds.includes(t.id));
     for(let i=0;i<tiles.length;i+=2)room.tableMelds.push({owner:p.name,kind:"pair",tiles:[tiles[i],tiles[i+1]]});
     room.notice=`${p.name} çift açtı.`;emitRoom(room);cb({ok:true});
