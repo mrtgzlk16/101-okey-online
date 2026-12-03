@@ -1,4 +1,4 @@
-const socket=io();const $=id=>document.getElementById(id);let state=null,selected=new Set(),roomCode=null,handOrder=[];
+const socket=io();const $=id=>document.getElementById(id);let state=null,selected=new Set(),roomCode=null,handOrder=[],dragState=null,suppressClick=false;
 function view(id){["home","lobby","game"].forEach(x=>$(x).classList.toggle("hidden",x!==id))}
 function say(t){$("msg").textContent=t}
 function safe(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -11,7 +11,9 @@ function drawState(s){
  $("lobbyText").textContent=`${s.players.filter(p=>!p.isBot).length}/4 oyuncu masada. Boş koltuklar oyun başlayınca botlarla tamamlanır.`;return}
  view("game");$("gameCode").textContent="MASA "+s.code+" · "+s.handNumber+"/11 EL";$("indicator").textContent=`Gösterge: ${s.indicator.color} ${s.indicator.n} · Okey: ${s.okey.color} ${s.okey.n}`;$("notice").textContent=s.notice||"";
  const me=s.players.find(p=>p.hand);const myIndex=s.players.findIndex(p=>p.hand);const showScores=(s.handNumber===10&&s.status!=="playing")||s.status==="finished";const myScore=s.settings?.gameMode==="teams"?(s.scoreRows?.[myIndex%2]?.points??0):(me?.points??0);$("myPoints").textContent=showScores?myScore+" PUAN":"PUANLAR 10. ELDE AÇIKLANACAK";
- $("players").innerHTML=s.players.map((p,i)=>`<div class="player ${p.isCurrent?"current":""}">${safe(p.name)}<small>${showScores?(s.settings?.gameMode==="teams"?(s.scoreRows?.[i%2]?.points??0):p.points)+" puan · ":""}${p.handCount} taş</small></div>`).join("");
+ const myIndex=s.players.findIndex(p=>p.hand);const relativeSeats=[["top",2],["left",1],["right",3]];
+ $("players").innerHTML=relativeSeats.map(([position,offset])=>{const p=s.players[(myIndex+offset)%4];if(!p)return "";return `<div class="seat-rack seat-${position}"><div class="seat-info ${p.isCurrent?"active":""}">${safe(p.name)}<small>${p.handCount} taş ${showScores?"· "+(s.settings?.gameMode==="teams"?(s.scoreRows?.[((myIndex+offset)%4)%2]?.points??0):p.points)+" puan":""}</small></div><div class="backs">${Array.from({length:Math.min(p.handCount,22)},()=>'<span class="back-tile"></span>').join("")}</div></div>`}).join("");
+ $("mySeatName").textContent="ISTAKA · "+(me?safe(me.name):"SEN");
  $("scores").innerHTML=showScores?(s.scoreRows||[]).map(row=>`<div class="score">${safe(row.name)}<b>${row.points} puan</b></div>`).join(""):'<div class="score">Toplam puan farkı 10. elde açıklanacak.</div>';
  $("drawDiscard").innerHTML=s.discardTop?`${s.discardTop.falseJoker?"★":s.discardTop.n}<small>YANDAN AL</small>`:"—<small>YANDAN AL</small>";
  $("drawDeck").innerHTML=`${s.drawCount}<small>ORTADAN ÇEK</small>`;
@@ -20,7 +22,7 @@ function drawState(s){
  const hand=me?.hand||[];for(const id of [...selected])if(!hand.some(t=>t.id===id))selected.delete(id);
  handOrder=handOrder.filter(id=>hand.some(t=>t.id===id));for(const t of hand)if(!handOrder.includes(t.id))handOrder.push(t.id);const orderedHand=handOrder.map(id=>hand.find(t=>t.id===id)).filter(Boolean);
  $("hand").innerHTML=orderedHand.map(t=>`<div class="tile ${t.color==="Mavi"?"blue":t.color==="Siyah"?"black":t.color==="Sarı"?"yellow":""} ${selected.has(t.id)?"selected":""}" draggable="true" data-id="${t.id}" title="${t.color} ${t.n||"Sahte okey"}">${t.falseJoker?"★":t.n}</div>`).join("");
- $("hand").querySelectorAll(".tile").forEach(el=>{el.onclick=()=>{const id=el.dataset.id;selected.has(id)?selected.delete(id):selected.add(id);drawState(state)};el.ondragstart=e=>e.dataTransfer.setData("text/plain",el.dataset.id);el.ondragover=e=>e.preventDefault();el.ondrop=e=>{e.preventDefault();const from=e.dataTransfer.getData("text/plain"),to=el.dataset.id;const x=handOrder.indexOf(from),y=handOrder.indexOf(to);if(x>=0&&y>=0){handOrder.splice(x,1);handOrder.splice(y,0,from);drawState(state)}};});
+ $("hand").querySelectorAll(".tile").forEach(el=>{el.onclick=()=>{if(suppressClick)return;const id=el.dataset.id;selected.has(id)?selected.delete(id):selected.add(id);drawState(state)};});
  const myTurn=!!s.players.find(p=>p.isCurrent&&p.hand),drew=!!me?.drew,initialDiscard=!!me?.initialDiscard;
  $("drawDeck").disabled=!myTurn||drew||initialDiscard||s.drawCount===0;$("drawDiscard").disabled=!myTurn||drew||initialDiscard||!s.discardTop;
  $("discard").disabled=!myTurn||(!drew&&!initialDiscard)||selected.size!==1;$("open101").disabled=!myTurn||!drew||initialDiscard||selected.size<3;$("openPairs").disabled=!myTurn||!drew||initialDiscard||selected.size<10;
@@ -39,3 +41,36 @@ $("openPairs").onclick=()=>{const ids=[...selected];emitAck("game:openPairs",ids
 $("next").onclick=()=>emitAck("game:next",null);
 $("code").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,4));
 socket.on("game:state",drawState);socket.on("game:error",say);
+function startPointerDrag(e,kind,id=null){
+ if(e.button!==undefined&&e.button!==0)return;
+ dragState={kind,id,x:e.clientX,y:e.clientY,moved:false};suppressClick=false;
+ if(kind==="tile")e.currentTarget.classList.add("dragging");else e.currentTarget.classList.add("drag-source");
+}
+document.addEventListener("pointerdown",e=>{
+ const tile=e.target.closest("#hand .tile");
+ if(tile){startPointerDrag(e,"tile",tile.dataset.id);return}
+ const pile=e.target.closest("#drawDeck,#drawDiscard");
+ if(pile&&!pile.disabled)startPointerDrag(e,pile.id==="drawDiscard"?"discard":"deck");
+});
+document.addEventListener("pointermove",e=>{
+ if(!dragState)return;
+ if(Math.hypot(e.clientX-dragState.x,e.clientY-dragState.y)>7)dragState.moved=true;
+ if(dragState.moved){const target=document.elementFromPoint(e.clientX,e.clientY)?.closest("#hand,#drawDeck,#drawDiscard");document.querySelectorAll(".drop-target").forEach(x=>x.classList.remove("drop-target"));if(target)target.classList.add("drop-target");}
+});
+document.addEventListener("pointerup",e=>{
+ if(!dragState)return;
+ const drag=dragState;dragState=null;
+ document.querySelectorAll(".dragging,.drag-source,.drop-target").forEach(x=>x.classList.remove("dragging","drag-source","drop-target"));
+ if(!drag.moved)return;
+ suppressClick=true;setTimeout(()=>suppressClick=false,0);
+ const target=document.elementFromPoint(e.clientX,e.clientY)?.closest("#hand .tile,#hand,#drawDeck,#drawDiscard");
+ if(!target)return;
+ const me=state?.players.find(p=>p.hand),myTurn=!!state?.players.find(p=>p.isCurrent&&p.hand);
+ if(!myTurn)return;
+ if(drag.kind==="tile"){
+  if(target.id==="drawDiscard"||target.id==="drawDeck"){if(drag.id&&target.id==="drawDiscard"&&me?.drew===false)emitAck("game:discard",drag.id,()=>selected.clear());return;}
+  const toTile=target.closest?.(".tile")|| (target.matches?.(".tile")?target:null);
+  if(toTile&&toTile.dataset.id!==drag.id){const a=handOrder.indexOf(drag.id),b=handOrder.indexOf(toTile.dataset.id);if(a>=0&&b>=0){handOrder.splice(a,1);handOrder.splice(b,0,drag.id);drawState(state);}}
+ }else if(drag.kind==="discard"&&(target.id==="hand"||target.closest?.("#hand"))){if(!me?.drew&&!me?.initialDiscard)emitAck("game:draw","discard");}
+ else if(drag.kind==="deck"&&(target.id==="hand"||target.closest?.("#hand"))){if(!me?.drew&&!me?.initialDiscard)emitAck("game:draw","deck");}
+});
