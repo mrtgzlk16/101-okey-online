@@ -25,9 +25,10 @@ function makeDeck() {
   return shuffle(d);
 }
 function isOkey(t, okey) { return !!t && !t.falseJoker && t.color===okey.color && t.n===okey.n; }
+function isIndicator(t,room){return !!t&&!t.falseJoker&&t.color===room.indicator.color&&t.n===room.indicator.n;}
 function valueOf(t, okey) {
   // Sahte okey, gösterge taşının kendisidir; joker değildir.
-  return t.falseJoker ? okey.n : t.n;
+  return t.falseJoker ? (okey.indicatorN || (okey.n===1?13:okey.n-1)) : t.n;
 }
 function sortHand(hand,okey) {
   const rank=c=>COLORS.indexOf(c);
@@ -36,7 +37,7 @@ function sortHand(hand,okey) {
 function canGroup(tiles,okey) {
   if (!Array.isArray(tiles) || tiles.length<3 || tiles.length>13) return false;
   const wild=tiles.filter(t=>isOkey(t,okey)).length;
-  const normal=tiles.filter(t=>!isOkey(t,okey));
+  const normal=tiles.filter(t=>!isOkey(t,okey)).map(t=>t.falseJoker?{...t,color:okey.indicatorColor,n:okey.indicatorN}:t);
   if (!normal.length) return false;
   // Same-number group: distinct colors, maximum four tiles.
   const sameNumber=normal.every(t=>t.n===normal[0].n) &&
@@ -52,6 +53,17 @@ function canGroup(tiles,okey) {
   return span<=tiles.length && tiles.length<=13;
 }
 function groupPoints(tiles,okey) { return tiles.reduce((s,t)=>s+valueOf(t,okey),0); }
+function canExtendSeries(meld,tiles,room){
+ if(meld.kind!=="series"||tiles.length<1||tiles.length>2)return false;
+ const normalize=t=>t.falseJoker?{...t,color:room.indicator.color,n:room.indicator.n}:t;
+ const naturals=meld.tiles.filter(t=>!isOkey(t,room.okey)).map(normalize);if(!naturals.length)return false;
+ const color=naturals[0].color;
+ const incoming=tiles.map(normalize);
+ if(naturals.some(t=>t.color!==color)||incoming.some((t,i)=>t.color!==color||isOkey(tiles[i],room.okey)))return false;
+ let min=Math.min(...naturals.map(t=>t.n)),max=Math.max(...naturals.map(t=>t.n));
+ for(const t of incoming.slice().sort((a,b)=>a.n-b.n)){if(t.n===min-1)min--;else if(t.n===max+1)max++;else return false;}
+ return max-min+1<=13;
+}
 function isPair(a,b) {
   if(!a||!b) return false;
   // Pair is two identical numbered/color tiles; real okey can substitute.
@@ -122,13 +134,13 @@ function scorePenalty(kind, discardedOkey) {
 function snapshot(room,viewerId) {
   const me=room.players.find(p=>p.id===viewerId);
   return {
-    code:room.code,status:room.status,ownerId:room.ownerId,turn:room.turn,
-    indicator:room.indicator,okey:room.okey,discardTop:room.discard.at(-1)||null,
-    drawCount:room.deck.length,notice:room.notice,winner:room.winner,
+    code:room.code,status:room.status,ownerId:room.ownerId,turn:room.turn,settings:room.settings,handNumber:room.handNumber||1,
+    indicator:room.indicator,okey:room.okey,lastOpenTotal:room.lastOpenTotal||0,lastPairCount:room.lastPairCount||0,discardTop:room.discard.at(-1)||null,
+    drawCount:room.deck.length,notice:room.notice,winner:room.winner,scoreRows:scoreRows(room),handNumber:room.handNumber,lastHandResult:room.lastHandResult,
     tableMelds:room.tableMelds.map(m=>({owner:m.owner,kind:m.kind,tiles:m.tiles})),
     players:room.players.map((p,i)=>({
       id:p.id,name:p.name,isBot:p.isBot,points:p.points,handCount:p.hand.length,
-      opened:p.opened,openType:p.openType,drew:!!p.drew,isCurrent:room.status==="playing"&&room.turn===i,
+      opened:p.opened,openType:p.openType,drew:!!p.drew,initialDiscard:!!(room.firstDiscardPending&&i===room.turn),isCurrent:room.status==="playing"&&room.turn===i,
       hand:p.id===viewerId?p.hand:null
     }))
   };
@@ -146,29 +158,80 @@ function startHand(room) {
   let indicator=deck.pop();
   while(indicator.falseJoker){deck.unshift(indicator);indicator=deck.pop();}
   room.indicator=indicator;
-  room.okey={color:indicator.color,n:indicator.n===13?1:indicator.n+1};
-  room.deck=deck;room.discard=[];room.tableMelds=[];room.turn=0;
+  room.okey={color:indicator.color,n:indicator.n===13?1:indicator.n+1,indicatorColor:indicator.color,indicatorN:indicator.n};
+  room.deck=deck;room.discard=[];room.tableMelds=[];room.turn=0;room.firstDiscardPending=true;room.lastOpenTotal=0;room.lastPairCount=0;room.pendingSidePenalty=null;
   room.players.forEach((p,i)=>{
-    p.hand=[];p.opened=false;p.openType=null;p.drew=false;
+    p.hand=[];p.opened=false;p.openType=null;p.drew=false;p.mustOpenAfterSideDraw=false;
     for(let j=0;j<(i===0?22:21);j++)p.hand.push(room.deck.pop());
     sortHand(p.hand,room.okey);
   });
-  room.discard.push(room.deck.pop());
-  room.status="playing";room.notice="Yeni el başladı. Sırası gelen oyuncu taş çekebilir.";room.winner=null;
+  room.discard=[];
+  room.status="playing";room.notice="Yeni el başladı. İlk oyuncu 22 taşından birini atmalı.";room.winner=null;
 }
-function finishHand(room,p,kind,lastTile) {
-  const discardedOkey=isOkey(lastTile,room.okey);
-  const penalty=scorePenalty(kind,discardedOkey);
-  p.points-=penalty;
-  room.notice=`${p.name} ${kind==="normal"?"normal":kind==="pair"?"çift":kind==="hand"?"elden":"okey"} bitiş yaptı. ${penalty} puan düştü.`;
-  if(p.points<=0){
-    room.status="finished";room.winner={id:p.id,name:p.name,points:p.points};
-    room.notice=`${p.name} 20 puanını ilk sıfırlayan oyuncu oldu ve maçı kazandı!`;
-  } else {
-    room.status="between";room.lastWinnerId=p.id;
-  }
+function handValue(p,room){return p.opened?p.hand.reduce((sum,t)=>sum+valueOf(t,room.okey),0):202;}
+function addPoints(room,index,delta){if(room.settings.gameMode==="teams"){room.teamPoints[index%2]+=delta;}else room.players[index].points+=delta;}
+function scoreRows(room){return room.settings.gameMode==="teams"?[{name:"Takım 1",points:room.teamPoints[0]},{name:"Takım 2",points:room.teamPoints[1]}]:room.players.map(p=>({name:p.name,points:p.points}));}
+function finishHand(room,p,kind,lastTile){
+ const wi=room.players.indexOf(p),noneOpened=!room.players.some(x=>x.opened),okeyFinish=isOkey(lastTile,room.okey);
+ addPoints(room,wi,okeyFinish?-202:-101);
+ room.players.forEach((other,i)=>{if(i===wi||(room.settings.gameMode==="teams"&&i%2===wi%2))return;let n=handValue(other,room);if(okeyFinish)n*=noneOpened?4:2;else if(noneOpened)n*=2;addPoints(room,i,n);});
+ room.status="between";room.lastWinnerId=p.id;room.lastHandResult={winner:p.name,okeyFinish,score:scoreRows(room)};
+ room.notice=p.name+" eli bitirdi. "+(okeyFinish?"Okey bitişi":"Normal bitiş")+" puanları işlendi."+(room.handNumber===10?" 10. el puan farkları gösteriliyor.":"");
+ if(room.handNumber>=11){const rank=scoreRows(room).sort((x,y)=>x.points-y.points);room.status="finished";room.winner=rank[0];room.notice="11 el tamamlandı. Kazanan: "+rank[0].name+".";}
 }
 function advance(room){room.turn=(room.turn+1)%4;}
+
+function canOpenSeriesWithHand(hand,room){
+ const threshold=room.settings.scoringMode==="fold"&&room.lastOpenTotal?room.lastOpenTotal+1:101;
+ const candidates=botMeldCandidates(hand,room);
+ const used=new Set();let total=0;
+ for(const c of candidates){if(c.ids.some(i=>used.has(i)))continue;c.ids.forEach(i=>used.add(i));total+=c.points;if(total>=threshold)return true;}
+ return false;
+}
+function canOpenPairsWithHand(hand,room){
+ const required=room.settings.scoringMode==="fold"&&room.lastPairCount?room.lastPairCount+1:5;
+ return findPairs(hand.filter(t=>!isIndicator(t,room))).length>=required;
+}
+function botMeldCandidates(hand,room){
+ const out=[];
+ function walk(start,ids){
+  if(ids.length>=3){const group=ids.map(i=>hand[i]);if(canGroup(group,room.okey))out.push({ids:ids.slice(),tiles:group,points:groupPoints(group,room.okey)});}
+  if(ids.length===5)return;
+  for(let i=start;i<hand.length;i++)walk(i+1,[...ids,i]);
+ }
+ walk(0,[]);
+ return out.sort((a,b)=>b.points-a.points||b.tiles.length-a.tiles.length);
+}
+function botChooseOpening(p,room){
+ const threshold=room.settings.scoringMode==="fold"&&room.lastOpenTotal?room.lastOpenTotal+1:101;
+ const hand=p.hand,candidates=botMeldCandidates(hand,room),used=new Set(),chosen=[];
+ let total=0;
+ for(const c of candidates){if(c.ids.some(i=>used.has(i)))continue;c.ids.forEach(i=>used.add(i));chosen.push(c);total+=c.points;if(total>=threshold)break;}
+ if(total>=threshold)return {kind:"series",groups:chosen,total};
+ const pairs=[];
+ for(let i=0;i<hand.length;i++)for(let j=i+1;j<hand.length;j++)
+  if(isPair(hand[i],hand[j])&&!isIndicator(hand[i],room)&&!isIndicator(hand[j],room))pairs.push([i,j]);
+ const required=room.settings.scoringMode==="fold"&&room.lastPairCount?room.lastPairCount+1:5;
+ if(pairs.length<required)return null;
+ const usedPair=new Set(),selected=[];
+ for(const pair of pairs){if(pair.some(i=>usedPair.has(i)))continue;pair.forEach(i=>usedPair.add(i));selected.push(pair);if(selected.length>=required)break;}
+ if(selected.length>=required)return {kind:"pairs",pairs:selected};
+ return null;
+}
+function botLayoff(p,room){
+ if(!p.opened)return;
+ if(p.openType==="pairs"){
+  const available=[];for(let i=0;i<p.hand.length;i++)for(let j=i+1;j<p.hand.length;j++)
+   if(isPair(p.hand[i],p.hand[j])&&!isIndicator(p.hand[i],room)&&!isIndicator(p.hand[j],room))available.push([p.hand[i],p.hand[j]]);
+  if(available.length){const pair=available[0];room.tableMelds.push({owner:p.name,kind:"pair",tiles:pair});const ids=new Set(pair.map(t=>t.id));p.hand=p.hand.filter(t=>!ids.has(t.id));}
+ }else{
+  for(const meld of room.tableMelds.filter(m=>m.kind==="series")){
+   const tile=p.hand.find(t=>canExtendSeries(meld,[t],room));
+   if(tile){meld.tiles.push(tile);p.hand=p.hand.filter(t=>t.id!==tile.id);break;}
+  }
+ }
+}
+
 function chooseBotDiscard(p,room) {
   const h=p.hand;
   function affinity(t) {
@@ -185,15 +248,36 @@ function chooseBotDiscard(p,room) {
   return h.slice().sort((a,b)=>affinity(a)-affinity(b))[0];
 }
 function botPlay(room) {
-  if(room.status!=="playing")return;
-  const p=current(room);if(!p?.isBot)return;
-  if(room.deck.length===0){room.notice="Deste bitti; yeni el için oda sahibini bekleyin.";room.status="between";emitRoom(room);return;}
-  p.hand.push(room.deck.pop());p.drew=true;
-  const t=chooseBotDiscard(p,room);
-  p.hand=p.hand.filter(x=>x.id!==t.id);room.discard.push(t);p.drew=false;
-  room.notice=`${p.name} taş çekti ve bir taş attı.`;
-  advance(room);emitRoom(room);
-  if(current(room)?.isBot)setTimeout(()=>botPlay(room),550);
+ if(room.status!=="playing")return;
+ const p=current(room);if(!p?.isBot)return;
+ if(room.deck.length===0){room.notice="Deste bitti; bu el sona erdi.";room.status="between";emitRoom(room);return;}
+ if(!room.firstDiscardPending){p.hand.push(room.deck.pop());p.drew=true;}
+ if(!room.firstDiscardPending&&!p.opened){
+  const opening=botChooseOpening(p,room);
+  if(opening?.kind==="series"){
+   const ids=new Set(opening.groups.flatMap(g=>g.ids).map(i=>p.hand[i].id));
+   opening.groups.forEach(g=>room.tableMelds.push({owner:p.name,kind:"series",tiles:g.tiles}));
+   p.hand=p.hand.filter(t=>!ids.has(t.id));p.opened=true;p.openType="series";room.lastOpenTotal=opening.total;
+   if(opening.total>=153)addPoints(room,room.players.indexOf(p),-101);
+   room.notice=p.name+" 101 açtı.";
+  }else if(opening?.kind==="pairs"){
+   const ids=new Set(opening.pairs.flat().map(i=>p.hand[i].id));
+   opening.pairs.forEach(pair=>room.tableMelds.push({owner:p.name,kind:"pair",tiles:pair.map(i=>p.hand[i])}));
+   p.hand=p.hand.filter(t=>!ids.has(t.id));p.opened=true;p.mustOpenAfterSideDraw=false;p.openType="pairs";room.lastPairCount=opening.pairs.length;
+   if(opening.pairs.length>=7)addPoints(room,room.players.indexOf(p),-101);
+   room.notice=p.name+" çift açtı.";
+  }
+ }
+ if(!room.firstDiscardPending)botLayoff(p,room);
+ const t=chooseBotDiscard(p,room);
+ if(!t){room.status="between";room.notice="Bot hamlesi tamamlanamadı.";emitRoom(room);return;}
+ p.hand=p.hand.filter(x=>x.id!==t.id);room.discard.push(t);p.drew=false;room.firstDiscardPending=false;
+ room.pendingSidePenalty={discarderIndex:room.turn,tile:t,pairDiscard:p.openType==="pairs"};
+ if(p.hand.length===0)finishHand(room,p,p.openType==="pairs"?"pair":p.opened?"normal":"hand",t);
+ else advance(room);
+ room.notice=p.name+" taşını attı.";
+ emitRoom(room);
+ if(room.status==="playing"&&current(room)?.isBot)setTimeout(()=>botPlay(room),650);
 }
 function validateOpen(p,selectedIds,room) {
   if(!Array.isArray(selectedIds)||selectedIds.length<3)return {ok:false,error:"En az 3 taş seçmelisin."};
@@ -202,17 +286,14 @@ function validateOpen(p,selectedIds,room) {
   if(tiles.some(t=>!t))return {ok:false,error:"Seçilen taş elinde bulunmuyor."};
   const resolved=partitionMelds(tiles,room.okey);
   if(!resolved)return {ok:false,error:"Seçtiğin taşlar geçerli seri/gruplara ayrılamıyor. Her taş geçerli bir per içinde olmalı."};
-  if(!p.opened) {
-    const total=resolved.reduce((sum,g)=>sum+groupPoints(g,room.okey),0);
-    if(total<101)return {ok:false,error:`İlk açılış için toplam en az 101 olmalı. Seçimin: ${total}.`};
-  }
+  const total=resolved.reduce((sum,g)=>sum+groupPoints(g,room.okey),0);const required=p.opened?0:(room.settings.scoringMode==="fold"&&room.lastOpenTotal?room.lastOpenTotal+1:101);if(!p.opened&&total<required)return {ok:false,error:"Açılış için en az "+required+" puan gerekli. Seçimin: "+total+"."};
   return {ok:true,ids:selectedIds,tiles,resolved};
 }
 io.on("connection",socket=>{
-  socket.on("room:create",({name},cb=()=>{})=>{
+  socket.on("room:create",({name,gameMode,scoringMode},cb=()=>{})=>{
     const code=Math.random().toString(36).slice(2,6).toUpperCase();
-    const p={id:socket.id,socketId:socket.id,name:String(name||"Oyuncu").slice(0,18),isBot:false,points:20,hand:[],opened:false,openType:null,drew:false};
-    const room={code,ownerId:p.id,players:[p],status:"waiting",turn:0,notice:"Arkadaşların bekleniyor.",deck:[],discard:[],tableMelds:[]};
+    const p={id:socket.id,socketId:socket.id,name:String(name||"Oyuncu").slice(0,18),isBot:false,points:0,hand:[],opened:false,openType:null,drew:false};
+    const room={code,ownerId:p.id,players:[p],status:"waiting",turn:0,notice:"Arkadaşların bekleniyor.",deck:[],discard:[],tableMelds:[],settings:{gameMode:gameMode==="teams"?"teams":"solo",scoringMode:scoringMode==="fold"?"fold":"no-fold"},handNumber:1,teamPoints:[0,0]};
     rooms.set(code,room);socket.join(code);socket.data.roomCode=code;cb({ok:true,code});emitRoom(room);
   });
   socket.on("room:join",({code,name},cb=()=>{})=>{
@@ -220,32 +301,40 @@ io.on("connection",socket=>{
     if(!room)return cb({ok:false,error:"Oda bulunamadı."});
     if(room.status!=="waiting")return cb({ok:false,error:"Oyun başlamış."});
     if(room.players.filter(p=>!p.isBot).length>=4)return cb({ok:false,error:"Oda dolu."});
-    const p={id:socket.id,socketId:socket.id,name:String(name||"Oyuncu").slice(0,18),isBot:false,points:20,hand:[],opened:false,openType:null,drew:false};
+    const p={id:socket.id,socketId:socket.id,name:String(name||"Oyuncu").slice(0,18),isBot:false,points:0,hand:[],opened:false,openType:null,drew:false};
     room.players.push(p);socket.join(room.code);socket.data.roomCode=room.code;cb({ok:true});emitRoom(room);
   });
   socket.on("room:start",(cb=()=>{})=>{
     const room=getRoom(socket);if(!room)return cb({ok:false,error:"Önce odaya katıl."});
     if(room.ownerId!==socket.id)return cb({ok:false,error:"Oyunu oda sahibi başlatabilir."});
     if(room.status!=="waiting")return cb({ok:false,error:"Oyun zaten başladı."});
-    while(room.players.length<4)room.players.push({id:"bot-"+uid(),socketId:null,name:"Bot "+room.players.length,isBot:true,points:20,hand:[],opened:false,openType:null,drew:false});
+    while(room.players.length<4)room.players.push({id:"bot-"+uid(),socketId:null,name:"Bot "+room.players.length,isBot:true,points:0,hand:[],opened:false,openType:null,drew:false});
     startHand(room);emitRoom(room);cb({ok:true});
     if(current(room)?.isBot)setTimeout(()=>botPlay(room),600);
   });
   socket.on("game:draw",(source,cb=()=>{})=>{
     const room=getRoom(socket);
     if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
-    const p=current(room);if(p.drew)return cb({ok:false,error:"Bu tur zaten taş çektin."});
+    const p=current(room);if(room.firstDiscardPending)return cb({ok:false,error:"İlk oyuncu önce elindeki 22 taştan birini atmalı."});if(p.drew)return cb({ok:false,error:"Bu tur zaten taş çektin."});
     let tile;
-    if(source==="discard")tile=room.discard.pop();
-    else tile=room.deck.pop();
+    if(source==="discard"){
+      if(!room.discard.length)return cb({ok:false,error:"Yandan alınacak taş yok."});
+      const candidate=room.discard[room.discard.length-1];
+      const possibleHand=[...p.hand,candidate];
+      if(!canOpenSeriesWithHand(possibleHand,room)&&!canOpenPairsWithHand(possibleHand,room))
+        return cb({ok:false,error:"Yandan taş alabilmek için bu taşla 101 seri veya geçerli çift açabilecek durumda olmalısın."});
+      tile=room.discard.pop();
+      const pending=room.pendingSidePenalty;
+      if(pending){const isOkeyTile=isOkey(pending.tile,room.okey);const multiplier=(p.openType==="pairs"||pending.pairDiscard)?20:10;const penalty=isOkeyTile?101:valueOf(pending.tile,room.okey)*multiplier;addPoints(room,pending.discarderIndex,penalty);room.notice=room.players[pending.discarderIndex].name+" attığı taş alındığı için "+penalty+" ceza aldı.";room.pendingSidePenalty=null;}
+    }else tile=room.deck.pop();
     if(!tile)return cb({ok:false,error:"Buradan taş çekilemiyor."});
-    p.hand.push(tile);p.drew=true;sortHand(p.hand,room.okey);emitRoom(room);cb({ok:true});
+    p.hand.push(tile);p.drew=true;p.mustOpenAfterSideDraw=source==="discard";sortHand(p.hand,room.okey);emitRoom(room);cb({ok:true});
   });
   socket.on("game:open",(groups,cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Sıra sende değil."});
-    const p=current(room);if(!p.drew)return cb({ok:false,error:"Önce taş çekmelisin."});
+    const p=current(room);if(!p.drew)return cb({ok:false,error:"Önce taş çekmelisin."});if(p.opened)return cb({ok:false,error:"Açılış türünü değiştiremezsin; tekrar seri açamazsın."});
     const result=validateOpen(p,groups,room);if(!result.ok)return cb(result);
-    p.opened=true;p.openType="series";
+    p.opened=true;p.mustOpenAfterSideDraw=false;p.openType="series";const openingTotal=result.resolved.reduce((sum,g)=>sum+groupPoints(g,room.okey),0);room.lastOpenTotal=openingTotal;if(openingTotal>=153)addPoints(room,room.players.indexOf(p),-101);
     p.hand=p.hand.filter(t=>!result.ids.includes(t.id));
     result.resolved.forEach(g=>room.tableMelds.push({owner:p.name,kind:"series",tiles:g}));
     sortHand(p.hand,room.okey);room.notice=`${p.name} 101 açtı.`;emitRoom(room);cb({ok:true});
@@ -254,19 +343,29 @@ io.on("connection",socket=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Sıra sende değil."});
     const p=current(room);if(!p.drew)return cb({ok:false,error:"Önce taş çekmelisin."});
     if(p.opened)return cb({ok:false,error:"Açmış oyuncu bu masada tekrar çift açamaz."});
-    if(!Array.isArray(pairIds)||pairIds.length<10||pairIds.length%2!==0)return cb({ok:false,error:"Çift açmak için en az 5 çift seçmelisin."});
+    const pairCount=Array.isArray(pairIds)?pairIds.length/2:0;const requiredPairs=room.settings.scoringMode==="fold"&&room.lastPairCount?room.lastPairCount+1:5;if(!Array.isArray(pairIds)||pairIds.length<requiredPairs*2||pairIds.length%2!==0)return cb({ok:false,error:"Çift açmak için en az "+requiredPairs+" çift seçmelisin."});
     const tiles=pairIds.map(id=>p.hand.find(t=>t.id===id));
     if(tiles.some(t=>!t)||new Set(pairIds).size!==pairIds.length)return cb({ok:false,error:"Taş seçimi hatalı."});
-    for(let i=0;i<tiles.length;i+=2)if(!isPair(tiles[i],tiles[i+1]))return cb({ok:false,error:"Seçilen taşlar aynı renk ve sayıdan oluşan çiftler olmalı."});
-    p.opened=true;p.openType="pairs";p.hand=p.hand.filter(t=>!pairIds.includes(t.id));
+    for(let i=0;i<tiles.length;i+=2)if(!isPair(tiles[i],tiles[i+1])||isIndicator(tiles[i],room)||isIndicator(tiles[i+1],room))return cb({ok:false,error:"Gösterge çifte kullanılamaz; geçerli çiftler seçmelisin."});
+    p.opened=true;p.openType="pairs";room.lastPairCount=pairCount;if(pairCount>=7)addPoints(room,room.players.indexOf(p),-101);p.hand=p.hand.filter(t=>!pairIds.includes(t.id));
     for(let i=0;i<tiles.length;i+=2)room.tableMelds.push({owner:p.name,kind:"pair",tiles:[tiles[i],tiles[i+1]]});
     room.notice=`${p.name} çift açtı.`;emitRoom(room);cb({ok:true});
   });
+  socket.on("game:layoff",({meldIndex,tileIds},cb=()=>{})=>{
+    const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
+    const p=current(room);if(!p.drew)return cb({ok:false,error:"Önce taş çekmelisin."});if(!p.opened)return cb({ok:false,error:"Taş işlemek için önce açmış olmalısın."});
+    if(!Array.isArray(tileIds)||tileIds.length<1||tileIds.length>2||new Set(tileIds).size!==tileIds.length)return cb({ok:false,error:"Bir seferde en fazla iki taş işleyebilirsin."});
+    const meld=room.tableMelds[Number(meldIndex)];if(!meld)return cb({ok:false,error:"İşlenecek seri veya çift bulunamadı."});
+    const tiles=tileIds.map(id=>p.hand.find(t=>t.id===id));if(tiles.some(t=>!t))return cb({ok:false,error:"Seçilen taşlardan biri ıstakanda bulunmuyor."});
+    if(meld.kind==="pair"){if(p.openType!=="pairs"||tiles.length!==2||!isPair(tiles[0],tiles[1])||isIndicator(tiles[0],room)||isIndicator(tiles[1],room))return cb({ok:false,error:"Çiftlere yalnızca çift açan oyuncu iki uygun eş taş işleyebilir."});}
+    else if(!canExtendSeries(meld,tiles,room))return cb({ok:false,error:"Seriye yalnızca başından veya sonundan yan yana en fazla iki uygun taş ekleyebilirsin."});
+    meld.tiles.push(...tiles);p.hand=p.hand.filter(t=>!tileIds.includes(t.id));sortHand(p.hand,room.okey);room.notice=p.name+" masaya "+tiles.length+" taş işledi.";emitRoom(room);cb({ok:true});
+  });
   socket.on("game:discard",(tileId,cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
-    const p=current(room);if(!p.drew)return cb({ok:false,error:"Önce taş çekmelisin."});
+    const p=current(room);const openingDiscard=room.firstDiscardPending&&p.hand.length===22&&!p.drew;if(!p.drew&&!openingDiscard)return cb({ok:false,error:"Önce taş çekmelisin."});if(p.mustOpenAfterSideDraw&&!p.opened)return cb({ok:false,error:"Yandan aldığın taşı kullanarak önce seri veya çift açmalısın; açmadan taş atamazsın."});
     const tile=p.hand.find(t=>t.id===tileId);if(!tile)return cb({ok:false,error:"Bu taş elinde yok."});
-    p.hand=p.hand.filter(t=>t.id!==tileId);room.discard.push(tile);p.drew=false;
+    p.hand=p.hand.filter(t=>t.id!==tileId);p.mustOpenAfterSideDraw=false;room.pendingSidePenalty={discarderIndex:room.turn,tile,pairDiscard:p.openType==="pairs"};room.discard.push(tile);p.drew=false;if(openingDiscard)room.firstDiscardPending=false;
     if(p.hand.length===0)finishHand(room,p,p.openType==="pairs"?"pair":p.opened?"normal":"hand",tile);
     else advance(room);
     emitRoom(room);
@@ -276,7 +375,7 @@ io.on("connection",socket=>{
   socket.on("game:next",(cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="between")return cb({ok:false,error:"Şu anda yeni el başlatılamaz."});
     if(room.ownerId!==socket.id)return cb({ok:false,error:"Yeni eli oda sahibi başlatabilir."});
-    startHand(room);emitRoom(room);cb({ok:true});if(current(room)?.isBot)setTimeout(()=>botPlay(room),600);
+    room.handNumber++;startHand(room);emitRoom(room);cb({ok:true});if(current(room)?.isBot)setTimeout(()=>botPlay(room),600);
   });
   socket.on("room:leave",()=>leave(socket));
   socket.on("disconnect",()=>leave(socket));
@@ -293,4 +392,6 @@ function leave(socket){
   socket.leave(room.code);socket.data.roomCode=null;
   if(!room.players.length)rooms.delete(room.code);else emitRoom(room);
 }
-server.listen(PORT,()=>console.log(`101 Okey Online v0.3 listening on ${PORT}`));
+if(require.main===module) server.listen(PORT,()=>console.log(`101 Okey Online v0.3 listening on ${PORT}`));
+
+module.exports={makeDeck,isOkey,isIndicator,valueOf,canGroup,canExtendSeries,isPair,partitionMelds,handValue,addPoints,scoreRows,finishHand};

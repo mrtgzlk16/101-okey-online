@@ -1,30 +1,36 @@
-const socket=io();const $=id=>document.getElementById(id);let state=null,selected=new Set(),roomCode=null;
+const socket=io();const $=id=>document.getElementById(id);let state=null,selected=new Set(),roomCode=null,handOrder=[],dragState=null,suppressClick=false;
 function view(id){["home","lobby","game"].forEach(x=>$(x).classList.toggle("hidden",x!==id))}
 function say(t){$("msg").textContent=t}
 function safe(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function emitAck(event,data,done){socket.emit(event,data,r=>{if(!r?.ok){$("notice").textContent=r?.error||"İşlem yapılamadı.";return}if(done)done(r)})}
 function drawState(s){
  state=s;roomCode=s.code;
- if(s.status==="waiting"){view("lobby");$("roomCode").textContent=s.code;$("seats").innerHTML=s.players.map((p,i)=>`<div class="seat active"><small>KOLTUK ${i+1}</small><b>${safe(p.name)}</b><small>${p.isBot?"Bot":"Çevrimiçi"}</small></div>`).join("")+Array.from({length:4-s.players.length},(_,i)=>`<div class="seat"><small>KOLTUK ${s.players.length+i+1}</small><b>Oyuncu bekleniyor</b><small>Boş koltuk</small></div>`).join("");$("lobbyText").textContent=`${s.players.filter(p=>!p.isBot).length}/4 oyuncu katıldı. Eksik koltuklar botlarla tamamlanabilir.`;return}
- view("game");$("gameCode").textContent="ODA "+s.code;$("indicator").textContent=`Gösterge: ${s.indicator.color} ${s.indicator.n} · Okey: ${s.okey.color} ${s.okey.n}`;$("notice").textContent=s.notice||"";
- const me=s.players.find(p=>p.hand);$("myPoints").textContent=me?me.points+" PUAN":"";
- $("players").innerHTML=s.players.map(p=>`<div class="player ${p.isCurrent?"current":""}">${safe(p.name)}<small>${p.points} puan · ${p.handCount} taş</small></div>`).join("");
- $("scores").innerHTML=s.players.map(p=>`<div class="score">${safe(p.name)}<b>${p.points} puan</b></div>`).join("");
- $("drawDiscard").innerHTML=s.discardTop?`${s.discardTop.falseJoker?"★":s.discardTop.n}<small>YERDEN ÇEK</small>`:"—<small>YERDEN ÇEK</small>";
- $("drawDeck").innerHTML=`${s.drawCount}<small>DESTE ÇEK</small>`;
- $("melds").innerHTML=(s.tableMelds||[]).map(m=>`<div class="meld">${safe(m.owner)}: ${m.tiles.map(t=>t.falseJoker?"★":t.n).join(" · ")}</div>`).join("");
- const hand=me?.hand||[];for(const id of [...selected])if(!hand.some(t=>t.id===id))selected.delete(id);
- $("hand").innerHTML=hand.map(t=>`<div class="tile ${t.color==="Mavi"?"blue":t.color==="Siyah"?"black":""} ${selected.has(t.id)?"selected":""}" data-id="${t.id}" title="${t.color} ${t.n||"Sahte okey"}">${t.falseJoker?"★":t.n}</div>`).join("");
- $("hand").querySelectorAll(".tile").forEach(el=>el.onclick=()=>{const id=el.dataset.id;selected.has(id)?selected.delete(id):selected.add(id);drawState(state)});
- const myTurn=!!s.players.find(p=>p.isCurrent&&p.hand),drew=!!me?.drew;
- $("drawDeck").disabled=!myTurn||drew||s.drawCount===0;$("drawDiscard").disabled=!myTurn||drew||!s.discardTop;
- $("discard").disabled=!myTurn||!drew||selected.size!==1;
- $("open101").disabled=!myTurn||!drew||selected.size<3;$("openPairs").disabled=!myTurn||!drew||selected.size<10;
+ if(s.status==="waiting"){view("lobby");$("roomCode").textContent=s.code;
+ $("roomSettings").innerHTML=`<span>${s.settings?.gameMode==="teams"?"EŞLİ":"TEKLİ"} OYUN</span><span>${s.settings?.scoringMode==="fold"?"KATLAMALI":"KATLAMASIZ"}</span><span>11 EL</span>`;
+ $("seats").innerHTML=s.players.map((p,i)=>`<div class="seat active"><small>KOLTUK ${i+1}</small><b>${safe(p.name)}</b><small>${p.isBot?"Yapay zekâ":"Masada"}</small></div>`).join("")+Array.from({length:4-s.players.length},(_,i)=>`<div class="seat"><small>KOLTUK ${s.players.length+i+1}</small><b>Oyuncu bekleniyor</b><small>Boş koltuk</small></div>`).join("");
+ $("lobbyText").textContent=`${s.players.filter(p=>!p.isBot).length}/4 oyuncu masada. Boş koltuklar oyun başlayınca botlarla tamamlanır.`;return}
+ view("game");$("gameCode").textContent="MASA "+s.code+" · "+s.handNumber+"/11 EL";$("indicator").textContent=`Gösterge: ${s.indicator.color} ${s.indicator.n} · Okey: ${s.okey.color} ${s.okey.n}`;$("notice").textContent=s.notice||"";$("openingGuide").textContent=`Seri açılışı: ${s.settings?.scoringMode==="fold"&&s.lastOpenTotal?s.lastOpenTotal+1:101} puan · Çift açılışı: ${s.settings?.scoringMode==="fold"&&s.lastPairCount?s.lastPairCount+1:5} çift`;
+ const me=s.players.find(p=>p.hand);const myIndex=s.players.findIndex(p=>p.hand);const showScores=(s.handNumber===10&&s.status!=="playing")||s.status==="finished";const myScore=s.settings?.gameMode==="teams"?(s.scoreRows?.[myIndex%2]?.points??0):(me?.points??0);$("myPoints").textContent=showScores?myScore+" PUAN":"PUANLAR 10. ELDE AÇIKLANACAK";
+ const relativeSeats=[["top",2],["left",1],["right",3]];
+ $("players").innerHTML=relativeSeats.map(([position,offset])=>{const p=s.players[(myIndex+offset)%4];if(!p)return "";return `<div class="seat-rack seat-${position}"><div class="seat-info ${p.isCurrent?"active":""}">${safe(p.name)}<small>${p.handCount} taş ${showScores?"· "+(s.settings?.gameMode==="teams"?(s.scoreRows?.[((myIndex+offset)%4)%2]?.points??0):p.points)+" puan":""}</small></div><div class="backs">${Array.from({length:Math.min(p.handCount,22)},()=>'<span class="back-tile"></span>').join("")}</div></div>`}).join("");
+ $("mySeatName").textContent="ISTAKA · "+(me?safe(me.name):"SEN");
+ $("scores").innerHTML=showScores?(s.scoreRows||[]).map(row=>`<div class="score">${safe(row.name)}<b>${row.points} puan</b></div>`).join(""):'<div class="score">Toplam puan farkı 10. elde açıklanacak.</div>';
+ $("drawDiscard").innerHTML=s.discardTop?`${s.discardTop.falseJoker?"★":s.discardTop.n}<small>YANDAN AL</small>`:"—<small>YANDAN AL</small>";
+ $("drawDeck").innerHTML=`${s.drawCount}<small>ORTADAN ÇEK</small>`;
+ $("melds").innerHTML=(s.tableMelds||[]).map((m,i)=>`<div class="meld" data-meld="${i}" title="Seçili taşları bu gruba işlemek için tıkla">${safe(m.owner)} · ${m.kind==="pair"?"ÇİFT":"SERİ"}: ${m.tiles.map(t=>t.falseJoker?"★":t.n).join(" · ")}</div>`).join("");
+ $("melds").querySelectorAll(".meld").forEach(el=>el.onclick=()=>{const ids=[...selected];if(!ids.length){$("notice").textContent="Önce ıstakandan işleyeceğin taşları seç.";return}emitAck("game:layoff",{meldIndex:Number(el.dataset.meld),tileIds:ids},()=>selected.clear())});
+ const hand=me?.hand||[];for(const id of [...selected])if(!hand.some(t=>t.id===id))selected.delete(id);const chosen=hand.filter(t=>selected.has(t.id));const selectedPoints=chosen.reduce((n,t)=>n+(t.falseJoker?(s.indicator?.n||0):t.n||0),0);let pairPreview=0;const pairPool=chosen.filter(t=>!t.falseJoker&&!(t.color===s.indicator?.color&&t.n===s.indicator?.n));const pairUsed=new Set();for(let i=0;i<pairPool.length;i++){if(pairUsed.has(i))continue;for(let j=i+1;j<pairPool.length;j++){if(!pairUsed.has(j)&&pairPool[i].color===pairPool[j].color&&pairPool[i].n===pairPool[j].n){pairUsed.add(i);pairUsed.add(j);pairPreview++;break}}} $("selectionInfo").textContent=`Seçili: ${chosen.length} taş · ${selectedPoints} puan · ${pairPreview} çift`;
+ handOrder=handOrder.filter(id=>id===null||hand.some(t=>t.id===id));while(handOrder.length<44)handOrder.push(null);handOrder=handOrder.slice(0,44);for(const t of hand)if(!handOrder.includes(t.id)){let slot=handOrder.indexOf(null);if(slot<0){handOrder.push(t.id);slot=handOrder.length-1}handOrder[slot]=t.id;}
+ $("hand").innerHTML=handOrder.map((id,slot)=>{const t=hand.find(x=>x.id===id);return `<div class="rack-cell" data-slot="${slot}">${t?`<div class="tile ${t.color==="Mavi"?"blue":t.color==="Siyah"?"black":t.color==="Sarı"?"yellow":""} ${selected.has(t.id)?"selected":""}" data-id="${t.id}" title="${t.color} ${t.n||"Sahte okey"}">${t.falseJoker?"★":t.n}</div>`:""}</div>`}).join("");
+ $("hand").querySelectorAll(".tile").forEach(el=>{el.onclick=()=>{if(suppressClick)return;const id=el.dataset.id;selected.has(id)?selected.delete(id):selected.add(id);drawState(state)};});
+ const myTurn=!!s.players.find(p=>p.isCurrent&&p.hand),drew=!!me?.drew,initialDiscard=!!me?.initialDiscard;
+ $("drawDeck").disabled=!myTurn||drew||initialDiscard||s.drawCount===0;$("drawDiscard").disabled=!myTurn||drew||initialDiscard||!s.discardTop;
+ $("discard").disabled=!myTurn||(!drew&&!initialDiscard)||selected.size!==1;$("open101").disabled=!myTurn||!drew||initialDiscard||selected.size<3;$("openPairs").disabled=!myTurn||!drew||initialDiscard||selected.size<10;
  $("between").classList.toggle("hidden",s.status!=="between"&&s.status!=="finished");
  if(s.status==="between"||s.status==="finished"){$("betweenText").textContent=s.notice;$("next").classList.toggle("hidden",s.status==="finished"||s.ownerId!==socket.id)}
 }
-$("create").onclick=()=>socket.emit("room:create",{name:$("name").value||"Oyuncu"},r=>{if(r.ok)roomCode=r.code;else say(r.error)});
-$("join").onclick=()=>socket.emit("room:join",{code:$("code").value.toUpperCase(),name:$("name").value||"Oyuncu"},r=>{if(!r.ok)say(r.error)});
+$("create").onclick=()=>{const name=$("name").value.trim();if(!name){say("Masaya oturmadan önce adını yaz.");return}const btn=$("create");btn.disabled=true;btn.textContent="Masa hazırlanıyor…";socket.emit("room:create",{name,gameMode:$("gameMode").value,scoringMode:$("scoringMode").value},r=>{btn.disabled=false;btn.textContent="✦ Yeni masa oluştur";if(r?.ok){roomCode=r.code;$("roomCode").textContent=r.code;view("lobby");$("lobbyText").textContent="Masa oluşturuldu. Oyunu başlatabilir veya oda kodunu arkadaşlarınla paylaşabilirsin.";}else say(r?.error||"Masa oluşturulamadı. Bağlantını kontrol edip tekrar dene.")})};
+$("join").onclick=()=>{const name=$("name").value.trim();if(!name){say("Masaya katılmadan önce adını yaz.");return}socket.emit("room:join",{code:$("code").value.toUpperCase(),name},r=>{if(!r.ok)say(r.error)})};
 $("start").onclick=()=>socket.emit("room:start",r=>{if(!r.ok)$("lobbyText").textContent=r.error});
 $("copy").onclick=()=>navigator.clipboard?.writeText(roomCode).then(()=>$("copy").textContent="Kopyalandı ✓");
 $("homeBtn").onclick=()=>{socket.emit("room:leave");roomCode=null;state=null;view("home")};
@@ -35,3 +41,55 @@ $("openPairs").onclick=()=>{const ids=[...selected];emitAck("game:openPairs",ids
 $("next").onclick=()=>emitAck("game:next",null);
 $("code").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,4));
 socket.on("game:state",drawState);socket.on("game:error",say);
+function startPointerDrag(e,kind,id=null,source=null){
+ if(e.button!==undefined&&e.button!==0)return;
+ e.preventDefault();
+ dragState={kind,id,x:e.clientX,y:e.clientY,moved:false,pointerId:e.pointerId,source};
+ if(source)source.classList.add(kind==="tile"?"dragging":"drag-source");
+}
+document.addEventListener("pointerdown",e=>{
+ const tile=e.target.closest("#hand .tile");
+ if(tile){startPointerDrag(e,"tile",tile.dataset.id,tile);return}
+ const pile=e.target.closest("#drawDeck,#drawDiscard");
+ if(pile&&!pile.disabled)startPointerDrag(e,pile.id==="drawDiscard"?"discard":"deck",null,pile);
+},{passive:false});
+document.addEventListener("pointermove",e=>{
+ if(!dragState)return;
+ if(Math.hypot(e.clientX-dragState.x,e.clientY-dragState.y)>5)dragState.moved=true;
+ if(dragState.moved){
+  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest("#hand .rack-cell,#hand,#drawDeck,#drawDiscard");
+  document.querySelectorAll(".drop-target").forEach(x=>x.classList.remove("drop-target"));
+  if(target)target.classList.add("drop-target");
+ }
+});
+function finishPointerDrag(e){
+ if(!dragState)return;
+ const drag=dragState;dragState=null;
+ document.querySelectorAll(".dragging,.drag-source,.drop-target").forEach(x=>x.classList.remove("dragging","drag-source","drop-target"));
+ if(!drag.moved)return;
+ suppressClick=true;requestAnimationFrame(()=>{suppressClick=false});
+ const hit=document.elementFromPoint(e.clientX,e.clientY);
+ const target=hit?.closest("#hand .rack-cell,#hand .tile,#hand,#drawDeck,#drawDiscard");
+ if(!target)return;
+ const me=state?.players.find(p=>p.hand),myTurn=!!state?.players.find(p=>p.isCurrent&&p.hand);
+ if(!myTurn)return;
+ if(drag.kind==="tile"){
+  if(target.id==="drawDiscard"||target.id==="drawDeck"){if(drag.id&&target.id==="drawDiscard")emitAck("game:discard",drag.id,()=>selected.clear());return;}
+  const cell=target.matches?.(".rack-cell")?target:target.closest?.(".rack-cell");
+  if(cell){
+   const from=handOrder.indexOf(drag.id),to=Number(cell.dataset.slot);
+   if(from>=0&&Number.isInteger(to)&&to>=0&&to<44&&from!==to){
+    const next=handOrder.slice(),displaced=next[to];next[to]=drag.id;next[from]=displaced||null;handOrder=next;drawState(state);
+   }
+  }
+ }else if(drag.kind==="discard"&&(target.id==="hand"||target.closest?.("#hand"))){
+  if(!me?.drew&&!me?.initialDiscard)emitAck("game:draw","discard");
+ }else if(drag.kind==="deck"&&(target.id==="hand"||target.closest?.("#hand"))){
+  if(!me?.drew&&!me?.initialDiscard)emitAck("game:draw","deck");
+ }
+}
+document.addEventListener("pointerup",finishPointerDrag);
+document.addEventListener("pointercancel",finishPointerDrag);
+document.addEventListener("click",e=>{
+ if(suppressClick&&e.target.closest("#drawDeck,#drawDiscard")){e.preventDefault();e.stopImmediatePropagation();}
+},true);
