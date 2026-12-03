@@ -104,3 +104,15 @@
   .hand{grid-template-columns:repeat(11,28px);justify-content:center;column-gap:0;row-gap:3px}
   .hand .tile{width:28px}
 }
+
+
+/* Istakada 22 bağımsız yer: taşlar boş hücrelere serbestçe taşınabilir */
+.hand{grid-template-columns:repeat(11,35px);grid-template-rows:repeat(2,58px);column-gap:0;row-gap:4px}
+.rack-cell{width:35px;height:58px;display:flex;align-items:center;justify-content:center;min-width:0;position:relative}
+.rack-cell:empty{border-radius:3px}
+.rack-cell .tile{width:35px;height:53px;max-width:none;flex:none;margin:0}
+@media(max-width:760px){
+ .hand{grid-template-columns:repeat(11,28px);grid-template-rows:repeat(2,47px);column-gap:0;row-gap:3px}
+ .rack-cell{width:28px;height:47px}
+ .rack-cell .tile{width:28px;height:43px}
+}
