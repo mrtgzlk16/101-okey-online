@@ -11,7 +11,7 @@ function drawState(s){
  $("lobbyText").textContent=`${s.players.filter(p=>!p.isBot).length}/4 oyuncu masada. Boş koltuklar oyun başlayınca botlarla tamamlanır.`;return}
  view("game");$("gameCode").textContent="MASA "+s.code+" · "+s.handNumber+"/11 EL";$("indicator").textContent=`Gösterge: ${s.indicator.color} ${s.indicator.n} · Okey: ${s.okey.color} ${s.okey.n}`;$("notice").textContent=s.notice||"";
  const me=s.players.find(p=>p.hand);const myIndex=s.players.findIndex(p=>p.hand);const showScores=(s.handNumber===10&&s.status!=="playing")||s.status==="finished";const myScore=s.settings?.gameMode==="teams"?(s.scoreRows?.[myIndex%2]?.points??0):(me?.points??0);$("myPoints").textContent=showScores?myScore+" PUAN":"PUANLAR 10. ELDE AÇIKLANACAK";
- const myIndex=s.players.findIndex(p=>p.hand);const relativeSeats=[["top",2],["left",1],["right",3]];
+ const relativeSeats=[["top",2],["left",1],["right",3]];
  $("players").innerHTML=relativeSeats.map(([position,offset])=>{const p=s.players[(myIndex+offset)%4];if(!p)return "";return `<div class="seat-rack seat-${position}"><div class="seat-info ${p.isCurrent?"active":""}">${safe(p.name)}<small>${p.handCount} taş ${showScores?"· "+(s.settings?.gameMode==="teams"?(s.scoreRows?.[((myIndex+offset)%4)%2]?.points??0):p.points)+" puan":""}</small></div><div class="backs">${Array.from({length:Math.min(p.handCount,22)},()=>'<span class="back-tile"></span>').join("")}</div></div>`}).join("");
  $("mySeatName").textContent="ISTAKA · "+(me?safe(me.name):"SEN");
  $("scores").innerHTML=showScores?(s.scoreRows||[]).map(row=>`<div class="score">${safe(row.name)}<b>${row.points} puan</b></div>`).join(""):'<div class="score">Toplam puan farkı 10. elde açıklanacak.</div>';
