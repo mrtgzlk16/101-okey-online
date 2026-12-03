@@ -15,7 +15,8 @@ function drawState(s){
  $("scores").innerHTML=showScores?(s.scoreRows||[]).map(row=>`<div class="score">${safe(row.name)}<b>${row.points} puan</b></div>`).join(""):'<div class="score">Toplam puan farkı 10. elde açıklanacak.</div>';
  $("drawDiscard").innerHTML=s.discardTop?`${s.discardTop.falseJoker?"★":s.discardTop.n}<small>YANDAN AL</small>`:"—<small>YANDAN AL</small>";
  $("drawDeck").innerHTML=`${s.drawCount}<small>ORTADAN ÇEK</small>`;
- $("melds").innerHTML=(s.tableMelds||[]).map(m=>`<div class="meld">${safe(m.owner)}: ${m.tiles.map(t=>t.falseJoker?"★":t.n).join(" · ")}</div>`).join("");
+ $("melds").innerHTML=(s.tableMelds||[]).map((m,i)=>`<div class="meld" data-meld="${i}" title="Seçili taşları bu gruba işlemek için tıkla">${safe(m.owner)} · ${m.kind==="pair"?"ÇİFT":"SERİ"}: ${m.tiles.map(t=>t.falseJoker?"★":t.n).join(" · ")}</div>`).join("");
+ $("melds").querySelectorAll(".meld").forEach(el=>el.onclick=()=>{const ids=[...selected];if(!ids.length){$("notice").textContent="Önce ıstakandan işleyeceğin taşları seç.";return}emitAck("game:layoff",{meldIndex:Number(el.dataset.meld),tileIds:ids},()=>selected.clear())});
  const hand=me?.hand||[];for(const id of [...selected])if(!hand.some(t=>t.id===id))selected.delete(id);
  handOrder=handOrder.filter(id=>hand.some(t=>t.id===id));for(const t of hand)if(!handOrder.includes(t.id))handOrder.push(t.id);const orderedHand=handOrder.map(id=>hand.find(t=>t.id===id)).filter(Boolean);
  $("hand").innerHTML=orderedHand.map(t=>`<div class="tile ${t.color==="Mavi"?"blue":t.color==="Siyah"?"black":t.color==="Sarı"?"yellow":""} ${selected.has(t.id)?"selected":""}" draggable="true" data-id="${t.id}" title="${t.color} ${t.n||"Sahte okey"}">${t.falseJoker?"★":t.n}</div>`).join("");
