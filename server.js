@@ -303,7 +303,7 @@ io.on("connection",socket=>{
     if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
     const p=current(room);if(room.firstDiscardPending)return cb({ok:false,error:"İlk oyuncu önce elindeki 22 taştan birini atmalı."});if(p.drew)return cb({ok:false,error:"Bu tur zaten taş çektin."});
     let tile;
-    if(source==="discard"){tile=room.discard.pop();const pending=room.pendingSidePenalty;if(pending){const v=isOkey(pending.tile,room.okey)?101:valueOf(pending.tile,room.okey);if(p.openType==="pairs"){const n=v===101?101:v*20;addPoints(room,pending.discarderIndex,n);room.notice=room.players[pending.discarderIndex].name+" çift açan oyuncuya taş attığı için ceza aldı: +"+n;}room.pendingSidePenalty=null;}}
+    if(source==="discard"){tile=room.discard.pop();const pending=room.pendingSidePenalty;if(pending){const isOkeyTile=isOkey(pending.tile,room.okey);const multiplier=(p.openType==="pairs"||pending.pairDiscard)?20:10;const penalty=isOkeyTile?101:valueOf(pending.tile,room.okey)*multiplier;addPoints(room,pending.discarderIndex,penalty);room.notice=room.players[pending.discarderIndex].name+" attığı taş alındığı için "+penalty+" ceza aldı.";room.pendingSidePenalty=null;}}
     else tile=room.deck.pop();
     if(!tile)return cb({ok:false,error:"Buradan taş çekilemiyor."});
     p.hand.push(tile);p.drew=true;sortHand(p.hand,room.okey);emitRoom(room);cb({ok:true});
