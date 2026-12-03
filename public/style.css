@@ -121,3 +121,11 @@
 /* Live 101 Plus-inspired move guidance */
 .opening-guide{font:800 10px system-ui;letter-spacing:.4px;color:#f4dfad;margin:0 0 5px;text-align:center}
 .selection-info{font:10px system-ui;color:#d3e3e2;margin:0 0 7px;text-align:center}
+
+/* Reliable mouse + touch rack movement */
+#hand{touch-action:none;user-select:none;-webkit-user-select:none}
+#hand .rack-cell{touch-action:none;cursor:grab}
+#hand .tile{touch-action:none;pointer-events:auto;cursor:grab}
+#hand .tile.dragging{pointer-events:none;opacity:.45;transform:translateY(-10px) scale(1.04);z-index:20}
+#hand .rack-cell.drop-target{outline:2px dashed #fff0a8;outline-offset:-2px;background:#fff2}
+.pile{touch-action:none}
