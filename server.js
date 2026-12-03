@@ -162,7 +162,7 @@ function scoreRows(room){return room.settings.gameMode==="teams"?[{name:"Takım 
 function finishHand(room,p,kind,lastTile){
  const wi=room.players.indexOf(p),noneOpened=!room.players.some(x=>x.opened),okeyFinish=isOkey(lastTile,room.okey);
  addPoints(room,wi,okeyFinish?-202:-101);
- room.players.forEach((other,i)=>{if(i===wi)return;let n=handValue(other,room);if(okeyFinish)n*=noneOpened?4:2;else if(noneOpened)n*=2;addPoints(room,i,n);});
+ room.players.forEach((other,i)=>{if(i===wi||(room.settings.gameMode==="teams"&&i%2===wi%2))return;let n=handValue(other,room);if(okeyFinish)n*=noneOpened?4:2;else if(noneOpened)n*=2;addPoints(room,i,n);});
  room.status="between";room.lastWinnerId=p.id;room.lastHandResult={winner:p.name,okeyFinish,score:scoreRows(room)};
  room.notice=p.name+" eli bitirdi. "+(okeyFinish?"Okey bitişi":"Normal bitiş")+" puanları işlendi."+(room.handNumber===10?" 10. el puan farkları gösteriliyor.":"");
  if(room.handNumber>=11){const rank=scoreRows(room).sort((x,y)=>x.points-y.points);room.status="finished";room.winner=rank[0];room.notice="11 el tamamlandı. Kazanan: "+rank[0].name+".";}
