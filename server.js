@@ -177,6 +177,47 @@ function finishHand(room,p,kind,lastTile){
  if(room.handNumber>=11){const rank=scoreRows(room).sort((x,y)=>x.points-y.points);room.status="finished";room.winner=rank[0];room.notice="11 el tamamlandı. Kazanan: "+rank[0].name+".";}
 }
 function advance(room){room.turn=(room.turn+1)%4;}
+
+function botMeldCandidates(hand,room){
+ const out=[];
+ function walk(start,ids){
+  if(ids.length>=3){const group=ids.map(i=>hand[i]);if(canGroup(group,room.okey))out.push({ids:ids.slice(),tiles:group,points:groupPoints(group,room.okey)});}
+  if(ids.length===5)return;
+  for(let i=start;i<hand.length;i++)walk(i+1,[...ids,i]);
+ }
+ walk(0,[]);
+ return out.sort((a,b)=>b.points-a.points||b.tiles.length-a.tiles.length);
+}
+function botChooseOpening(p,room){
+ const threshold=room.settings.scoringMode==="fold"&&room.lastOpenTotal?room.lastOpenTotal+1:101;
+ const hand=p.hand,candidates=botMeldCandidates(hand,room),used=new Set(),chosen=[];
+ let total=0;
+ for(const c of candidates){if(c.ids.some(i=>used.has(i)))continue;c.ids.forEach(i=>used.add(i));chosen.push(c);total+=c.points;if(total>=threshold)break;}
+ if(total>=threshold)return {kind:"series",groups:chosen,total};
+ const pairs=[];
+ for(let i=0;i<hand.length;i++)for(let j=i+1;j<hand.length;j++)
+  if(isPair(hand[i],hand[j])&&!isIndicator(hand[i],room)&&!isIndicator(hand[j],room))pairs.push([i,j]);
+ const required=room.settings.scoringMode==="fold"&&room.lastPairCount?room.lastPairCount+1:5;
+ if(pairs.length<required)return null;
+ const usedPair=new Set(),selected=[];
+ for(const pair of pairs){if(pair.some(i=>usedPair.has(i)))continue;pair.forEach(i=>usedPair.add(i));selected.push(pair);if(selected.length>=required)break;}
+ if(selected.length>=required)return {kind:"pairs",pairs:selected};
+ return null;
+}
+function botLayoff(p,room){
+ if(!p.opened)return;
+ if(p.openType==="pairs"){
+  const available=[];for(let i=0;i<p.hand.length;i++)for(let j=i+1;j<p.hand.length;j++)
+   if(isPair(p.hand[i],p.hand[j])&&!isIndicator(p.hand[i],room)&&!isIndicator(p.hand[j],room))available.push([p.hand[i],p.hand[j]]);
+  if(available.length){const pair=available[0];room.tableMelds.push({owner:p.name,kind:"pair",tiles:pair});const ids=new Set(pair.map(t=>t.id));p.hand=p.hand.filter(t=>!ids.has(t.id));}
+ }else{
+  for(const meld of room.tableMelds.filter(m=>m.kind==="series")){
+   const tile=p.hand.find(t=>canExtendSeries(meld,[t],room));
+   if(tile){meld.tiles.push(tile);p.hand=p.hand.filter(t=>t.id!==tile.id);break;}
+  }
+ }
+}
+
 function chooseBotDiscard(p,room) {
   const h=p.hand;
   function affinity(t) {
@@ -193,15 +234,36 @@ function chooseBotDiscard(p,room) {
   return h.slice().sort((a,b)=>affinity(a)-affinity(b))[0];
 }
 function botPlay(room) {
-  if(room.status!=="playing")return;
-  const p=current(room);if(!p?.isBot)return;
-  if(room.deck.length===0){room.notice="Deste bitti; bu el sona erdi.";room.status="between";emitRoom(room);return;}
-  if(!room.firstDiscardPending){p.hand.push(room.deck.pop());p.drew=true;}
-  const t=chooseBotDiscard(p,room);
-  p.hand=p.hand.filter(x=>x.id!==t.id);room.discard.push(t);p.drew=false;room.firstDiscardPending=false;room.pendingSidePenalty={discarderIndex:room.turn,tile:t,pairDiscard:p.openType==="pairs"};
-  room.notice=`${p.name} taş çekti ve bir taş attı.`;
-  advance(room);emitRoom(room);
-  if(current(room)?.isBot)setTimeout(()=>botPlay(room),550);
+ if(room.status!=="playing")return;
+ const p=current(room);if(!p?.isBot)return;
+ if(room.deck.length===0){room.notice="Deste bitti; bu el sona erdi.";room.status="between";emitRoom(room);return;}
+ if(!room.firstDiscardPending){p.hand.push(room.deck.pop());p.drew=true;}
+ if(!room.firstDiscardPending&&!p.opened){
+  const opening=botChooseOpening(p,room);
+  if(opening?.kind==="series"){
+   const ids=new Set(opening.groups.flatMap(g=>g.ids).map(i=>p.hand[i].id));
+   opening.groups.forEach(g=>room.tableMelds.push({owner:p.name,kind:"series",tiles:g.tiles}));
+   p.hand=p.hand.filter(t=>!ids.has(t.id));p.opened=true;p.openType="series";room.lastOpenTotal=opening.total;
+   if(opening.total>=153)addPoints(room,room.players.indexOf(p),-101);
+   room.notice=p.name+" 101 açtı.";
+  }else if(opening?.kind==="pairs"){
+   const ids=new Set(opening.pairs.flat().map(i=>p.hand[i].id));
+   opening.pairs.forEach(pair=>room.tableMelds.push({owner:p.name,kind:"pair",tiles:pair.map(i=>p.hand[i])}));
+   p.hand=p.hand.filter(t=>!ids.has(t.id));p.opened=true;p.openType="pairs";room.lastPairCount=opening.pairs.length;
+   if(opening.pairs.length>=7)addPoints(room,room.players.indexOf(p),-101);
+   room.notice=p.name+" çift açtı.";
+  }
+ }
+ if(!room.firstDiscardPending)botLayoff(p,room);
+ const t=chooseBotDiscard(p,room);
+ if(!t){room.status="between";room.notice="Bot hamlesi tamamlanamadı.";emitRoom(room);return;}
+ p.hand=p.hand.filter(x=>x.id!==t.id);room.discard.push(t);p.drew=false;room.firstDiscardPending=false;
+ room.pendingSidePenalty={discarderIndex:room.turn,tile:t,pairDiscard:p.openType==="pairs"};
+ if(p.hand.length===0)finishHand(room,p,p.openType==="pairs"?"pair":p.opened?"normal":"hand",t);
+ else advance(room);
+ room.notice=p.name+" taşını attı.";
+ emitRoom(room);
+ if(room.status==="playing"&&current(room)?.isBot)setTimeout(()=>botPlay(room),650);
 }
 function validateOpen(p,selectedIds,room) {
   if(!Array.isArray(selectedIds)||selectedIds.length<3)return {ok:false,error:"En az 3 taş seçmelisin."};
