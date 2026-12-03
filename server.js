@@ -248,7 +248,7 @@ io.on("connection",socket=>{
   });
   socket.on("game:open",(groups,cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Sıra sende değil."});
-    const p=current(room);if(!p.drew)return cb({ok:false,error:"Önce taş çekmelisin."});
+    const p=current(room);if(!p.drew)return cb({ok:false,error:"Önce taş çekmelisin."});if(p.opened)return cb({ok:false,error:"Açılış türünü değiştiremezsin; tekrar seri açamazsın."});
     const result=validateOpen(p,groups,room);if(!result.ok)return cb(result);
     p.opened=true;p.openType="series";const openingTotal=result.resolved.reduce((sum,g)=>sum+groupPoints(g,room.okey),0);room.lastOpenTotal=openingTotal;if(openingTotal>=153)addPoints(room,room.players.indexOf(p),-101);
     p.hand=p.hand.filter(t=>!result.ids.includes(t.id));
