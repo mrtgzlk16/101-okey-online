@@ -55,10 +55,13 @@ function canGroup(tiles,okey) {
 function groupPoints(tiles,okey) { return tiles.reduce((s,t)=>s+valueOf(t,okey),0); }
 function canExtendSeries(meld,tiles,room){
  if(meld.kind!=="series"||tiles.length<1||tiles.length>2)return false;
- const naturals=meld.tiles.filter(t=>!isOkey(t,room.okey));if(!naturals.length)return false;
- const color=naturals[0].color;if(naturals.some(t=>t.color!==color)||tiles.some(t=>t.color!==color||isOkey(t,room.okey)))return false;
+ const normalize=t=>t.falseJoker?{...t,color:room.indicator.color,n:room.indicator.n}:t;
+ const naturals=meld.tiles.filter(t=>!isOkey(t,room.okey)).map(normalize);if(!naturals.length)return false;
+ const color=naturals[0].color;
+ const incoming=tiles.map(normalize);
+ if(naturals.some(t=>t.color!==color)||incoming.some((t,i)=>t.color!==color||isOkey(tiles[i],room.okey)))return false;
  let min=Math.min(...naturals.map(t=>t.n)),max=Math.max(...naturals.map(t=>t.n));
- for(const t of tiles.slice().sort((a,b)=>a.n-b.n)){if(t.n===min-1)min--;else if(t.n===max+1)max++;else return false;}
+ for(const t of incoming.slice().sort((a,b)=>a.n-b.n)){if(t.n===min-1)min--;else if(t.n===max+1)max++;else return false;}
  return max-min+1<=13;
 }
 function isPair(a,b) {
