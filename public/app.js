@@ -29,7 +29,7 @@ function drawState(s){
  $("between").classList.toggle("hidden",s.status!=="between"&&s.status!=="finished");
  if(s.status==="between"||s.status==="finished"){$("betweenText").textContent=s.notice;$("next").classList.toggle("hidden",s.status==="finished"||s.ownerId!==socket.id)}
 }
-$("create").onclick=()=>{const name=$("name").value.trim();if(!name){say("Masaya oturmadan önce adını yaz.");return}socket.emit("room:create",{name,gameMode:$("gameMode").value,scoringMode:$("scoringMode").value},r=>{if(r.ok)roomCode=r.code;else say(r.error)})};
+$("create").onclick=()=>{const name=$("name").value.trim();if(!name){say("Masaya oturmadan önce adını yaz.");return}const btn=$("create");btn.disabled=true;btn.textContent="Masa hazırlanıyor…";socket.emit("room:create",{name,gameMode:$("gameMode").value,scoringMode:$("scoringMode").value},r=>{btn.disabled=false;btn.textContent="✦ Yeni masa oluştur";if(r?.ok){roomCode=r.code;$("roomCode").textContent=r.code;view("lobby");$("lobbyText").textContent="Masa oluşturuldu. Oyunu başlatabilir veya oda kodunu arkadaşlarınla paylaşabilirsin.";}else say(r?.error||"Masa oluşturulamadı. Bağlantını kontrol edip tekrar dene.")})};
 $("join").onclick=()=>{const name=$("name").value.trim();if(!name){say("Masaya katılmadan önce adını yaz.");return}socket.emit("room:join",{code:$("code").value.toUpperCase(),name},r=>{if(!r.ok)say(r.error)})};
 $("start").onclick=()=>socket.emit("room:start",r=>{if(!r.ok)$("lobbyText").textContent=r.error});
 $("copy").onclick=()=>navigator.clipboard?.writeText(roomCode).then(()=>$("copy").textContent="Kopyalandı ✓");
