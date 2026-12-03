@@ -52,6 +52,14 @@ function canGroup(tiles,okey) {
   return span<=tiles.length && tiles.length<=13;
 }
 function groupPoints(tiles,okey) { return tiles.reduce((s,t)=>s+valueOf(t,okey),0); }
+function canExtendSeries(meld,tiles,room){
+ if(meld.kind!=="series"||tiles.length<1||tiles.length>2)return false;
+ const naturals=meld.tiles.filter(t=>!isOkey(t,room.okey));if(!naturals.length)return false;
+ const color=naturals[0].color;if(naturals.some(t=>t.color!==color)||tiles.some(t=>t.color!==color||isOkey(t,room.okey)))return false;
+ let min=Math.min(...naturals.map(t=>t.n)),max=Math.max(...naturals.map(t=>t.n));
+ for(const t of tiles.slice().sort((a,b)=>a.n-b.n)){if(t.n===min-1)min--;else if(t.n===max+1)max++;else return false;}
+ return max-min+1<=13;
+}
 function isPair(a,b) {
   if(!a||!b) return false;
   // Pair is two identical numbered/color tiles; real okey can substitute.
@@ -257,6 +265,16 @@ io.on("connection",socket=>{
     p.opened=true;p.openType="pairs";room.lastPairCount=pairCount;if(pairCount>=7)addPoints(room,room.players.indexOf(p),-101);p.hand=p.hand.filter(t=>!pairIds.includes(t.id));
     for(let i=0;i<tiles.length;i+=2)room.tableMelds.push({owner:p.name,kind:"pair",tiles:[tiles[i],tiles[i+1]]});
     room.notice=`${p.name} çift açtı.`;emitRoom(room);cb({ok:true});
+  });
+  socket.on("game:layoff",({meldIndex,tileIds},cb=()=>{})=>{
+    const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
+    const p=current(room);if(!p.drew)return cb({ok:false,error:"Önce taş çekmelisin."});if(!p.opened)return cb({ok:false,error:"Taş işlemek için önce açmış olmalısın."});
+    if(!Array.isArray(tileIds)||tileIds.length<1||tileIds.length>2||new Set(tileIds).size!==tileIds.length)return cb({ok:false,error:"Bir seferde en fazla iki taş işleyebilirsin."});
+    const meld=room.tableMelds[Number(meldIndex)];if(!meld)return cb({ok:false,error:"İşlenecek seri veya çift bulunamadı."});
+    const tiles=tileIds.map(id=>p.hand.find(t=>t.id===id));if(tiles.some(t=>!t))return cb({ok:false,error:"Seçilen taşlardan biri ıstakanda bulunmuyor."});
+    if(meld.kind==="pair"){if(p.openType!=="pairs"||tiles.length!==2||!isPair(tiles[0],tiles[1])||isIndicator(tiles[0],room)||isIndicator(tiles[1],room))return cb({ok:false,error:"Çiftlere yalnızca çift açan oyuncu iki uygun eş taş işleyebilir."});}
+    else if(!canExtendSeries(meld,tiles,room))return cb({ok:false,error:"Seriye yalnızca başından veya sonundan yan yana en fazla iki uygun taş ekleyebilirsin."});
+    meld.tiles.push(...tiles);p.hand=p.hand.filter(t=>!tileIds.includes(t.id));sortHand(p.hand,room.okey);room.notice=p.name+" masaya "+tiles.length+" taş işledi.";emitRoom(room);cb({ok:true});
   });
   socket.on("game:discard",(tileId,cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
