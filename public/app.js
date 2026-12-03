@@ -1,4 +1,4 @@
-const socket=io();const $=id=>document.getElementById(id);let state=null,selected=new Set(),roomCode=null;
+const socket=io();const $=id=>document.getElementById(id);let state=null,selected=new Set(),roomCode=null,handOrder=[];
 function view(id){["home","lobby","game"].forEach(x=>$(x).classList.toggle("hidden",x!==id))}
 function say(t){$("msg").textContent=t}
 function safe(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -17,11 +17,12 @@ function drawState(s){
  $("drawDeck").innerHTML=`${s.drawCount}<small>ORTADAN ÇEK</small>`;
  $("melds").innerHTML=(s.tableMelds||[]).map(m=>`<div class="meld">${safe(m.owner)}: ${m.tiles.map(t=>t.falseJoker?"★":t.n).join(" · ")}</div>`).join("");
  const hand=me?.hand||[];for(const id of [...selected])if(!hand.some(t=>t.id===id))selected.delete(id);
- $("hand").innerHTML=hand.map(t=>`<div class="tile ${t.color==="Mavi"?"blue":t.color==="Siyah"?"black":t.color==="Sarı"?"yellow":""} ${selected.has(t.id)?"selected":""}" data-id="${t.id}" title="${t.color} ${t.n||"Sahte okey"}">${t.falseJoker?"★":t.n}</div>`).join("");
- $("hand").querySelectorAll(".tile").forEach(el=>el.onclick=()=>{const id=el.dataset.id;selected.has(id)?selected.delete(id):selected.add(id);drawState(state)});
- const myTurn=!!s.players.find(p=>p.isCurrent&&p.hand),drew=!!me?.drew;
- $("drawDeck").disabled=!myTurn||drew||s.drawCount===0;$("drawDiscard").disabled=!myTurn||drew||!s.discardTop;
- $("discard").disabled=!myTurn||!drew||selected.size!==1;$("open101").disabled=!myTurn||!drew||selected.size<3;$("openPairs").disabled=!myTurn||!drew||selected.size<10;
+ handOrder=handOrder.filter(id=>hand.some(t=>t.id===id));for(const t of hand)if(!handOrder.includes(t.id))handOrder.push(t.id);const orderedHand=handOrder.map(id=>hand.find(t=>t.id===id)).filter(Boolean);
+ $("hand").innerHTML=orderedHand.map(t=>`<div class="tile ${t.color==="Mavi"?"blue":t.color==="Siyah"?"black":t.color==="Sarı"?"yellow":""} ${selected.has(t.id)?"selected":""}" draggable="true" data-id="${t.id}" title="${t.color} ${t.n||"Sahte okey"}">${t.falseJoker?"★":t.n}</div>`).join("");
+ $("hand").querySelectorAll(".tile").forEach(el=>{el.onclick=()=>{const id=el.dataset.id;selected.has(id)?selected.delete(id):selected.add(id);drawState(state)};el.ondragstart=e=>e.dataTransfer.setData("text/plain",el.dataset.id);el.ondragover=e=>e.preventDefault();el.ondrop=e=>{e.preventDefault();const from=e.dataTransfer.getData("text/plain"),to=el.dataset.id;const x=handOrder.indexOf(from),y=handOrder.indexOf(to);if(x>=0&&y>=0){handOrder.splice(x,1);handOrder.splice(y,0,from);drawState(state)}};});
+ const myTurn=!!s.players.find(p=>p.isCurrent&&p.hand),drew=!!me?.drew,initialDiscard=!!me?.initialDiscard;
+ $("drawDeck").disabled=!myTurn||drew||initialDiscard||s.drawCount===0;$("drawDiscard").disabled=!myTurn||drew||initialDiscard||!s.discardTop;
+ $("discard").disabled=!myTurn||(!drew&&!initialDiscard)||selected.size!==1;$("open101").disabled=!myTurn||!drew||initialDiscard||selected.size<3;$("openPairs").disabled=!myTurn||!drew||initialDiscard||selected.size<10;
  $("between").classList.toggle("hidden",s.status!=="between"&&s.status!=="finished");
  if(s.status==="between"||s.status==="finished"){$("betweenText").textContent=s.notice;$("next").classList.toggle("hidden",s.status==="finished"||s.ownerId!==socket.id)}
 }
