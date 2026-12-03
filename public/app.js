@@ -68,9 +68,13 @@ document.addEventListener("pointerup",e=>{
  const me=state?.players.find(p=>p.hand),myTurn=!!state?.players.find(p=>p.isCurrent&&p.hand);
  if(!myTurn)return;
  if(drag.kind==="tile"){
-  if(target.id==="drawDiscard"||target.id==="drawDeck"){if(drag.id&&target.id==="drawDiscard"&&me?.drew===false)emitAck("game:discard",drag.id,()=>selected.clear());return;}
+  if(target.id==="drawDiscard"||target.id==="drawDeck"){if(drag.id&&target.id==="drawDiscard")emitAck("game:discard",drag.id,()=>selected.clear());return;}
   const toTile=target.closest?.(".tile")|| (target.matches?.(".tile")?target:null);
   if(toTile&&toTile.dataset.id!==drag.id){const a=handOrder.indexOf(drag.id),b=handOrder.indexOf(toTile.dataset.id);if(a>=0&&b>=0){handOrder.splice(a,1);handOrder.splice(b,0,drag.id);drawState(state);}}
  }else if(drag.kind==="discard"&&(target.id==="hand"||target.closest?.("#hand"))){if(!me?.drew&&!me?.initialDiscard)emitAck("game:draw","discard");}
  else if(drag.kind==="deck"&&(target.id==="hand"||target.closest?.("#hand"))){if(!me?.drew&&!me?.initialDiscard)emitAck("game:draw","deck");}
 });
+
+document.addEventListener("click",e=>{
+ if(suppressClick&&e.target.closest("#drawDeck,#drawDiscard")){e.preventDefault();e.stopImmediatePropagation();}
+},true);
