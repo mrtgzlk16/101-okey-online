@@ -135,7 +135,7 @@ function snapshot(room,viewerId) {
   const me=room.players.find(p=>p.id===viewerId);
   return {
     code:room.code,status:room.status,ownerId:room.ownerId,turn:room.turn,settings:room.settings,handNumber:room.handNumber||1,
-    indicator:room.indicator,okey:room.okey,discardTop:room.discard.at(-1)||null,
+    indicator:room.indicator,okey:room.okey,lastOpenTotal:room.lastOpenTotal||0,lastPairCount:room.lastPairCount||0,discardTop:room.discard.at(-1)||null,
     drawCount:room.deck.length,notice:room.notice,winner:room.winner,scoreRows:scoreRows(room),handNumber:room.handNumber,lastHandResult:room.lastHandResult,
     tableMelds:room.tableMelds.map(m=>({owner:m.owner,kind:m.kind,tiles:m.tiles})),
     players:room.players.map((p,i)=>({
