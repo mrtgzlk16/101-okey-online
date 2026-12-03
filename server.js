@@ -373,4 +373,6 @@ function leave(socket){
   socket.leave(room.code);socket.data.roomCode=null;
   if(!room.players.length)rooms.delete(room.code);else emitRoom(room);
 }
-server.listen(PORT,()=>console.log(`101 Okey Online v0.3 listening on ${PORT}`));
+if(require.main===module) server.listen(PORT,()=>console.log(`101 Okey Online v0.3 listening on ${PORT}`));
+
+module.exports={makeDeck,isOkey,isIndicator,valueOf,canGroup,canExtendSeries,isPair,partitionMelds,handValue,addPoints,scoreRows,finishHand};
