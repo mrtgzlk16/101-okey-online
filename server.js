@@ -232,7 +232,7 @@ io.on("connection",socket=>{
     if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
     const p=current(room);if(room.firstDiscardPending)return cb({ok:false,error:"İlk oyuncu önce elindeki 22 taştan birini atmalı."});if(p.drew)return cb({ok:false,error:"Bu tur zaten taş çektin."});
     let tile;
-    if(source==="discard"){tile=room.discard.pop();const pending=room.pendingSidePenalty;if(pending){const v=isOkey(pending.tile,room.okey)?101:valueOf(pending.tile,room.okey);const n=v===101?101:v*(pending.pairDiscard?20:10);addPoints(room,pending.discarderIndex,n);room.notice=room.players[pending.discarderIndex].name+" yandan alma cezası: +"+n;room.pendingSidePenalty=null;}}
+    if(source==="discard"){tile=room.discard.pop();const pending=room.pendingSidePenalty;if(pending){const v=isOkey(pending.tile,room.okey)?101:valueOf(pending.tile,room.okey);const n=v===101?101:v*((pending.pairDiscard||p.openType==="pairs")?20:10);addPoints(room,pending.discarderIndex,n);room.notice=room.players[pending.discarderIndex].name+" yandan alma cezası: +"+n;room.pendingSidePenalty=null;}}
     else tile=room.deck.pop();
     if(!tile)return cb({ok:false,error:"Buradan taş çekilemiyor."});
     p.hand.push(tile);p.drew=true;sortHand(p.hand,room.okey);emitRoom(room);cb({ok:true});
@@ -262,7 +262,7 @@ io.on("connection",socket=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
     const p=current(room);const openingDiscard=room.firstDiscardPending&&p.hand.length===22&&!p.drew;if(!p.drew&&!openingDiscard)return cb({ok:false,error:"Önce taş çekmelisin."});
     const tile=p.hand.find(t=>t.id===tileId);if(!tile)return cb({ok:false,error:"Bu taş elinde yok."});
-    p.hand=p.hand.filter(t=>t.id!==tileId);if(!openingDiscard)room.pendingSidePenalty={discarderIndex:room.turn,tile,pairDiscard:p.openType==="pairs"};room.discard.push(tile);p.drew=false;if(openingDiscard)room.firstDiscardPending=false;
+    p.hand=p.hand.filter(t=>t.id!==tileId);room.pendingSidePenalty={discarderIndex:room.turn,tile,pairDiscard:p.openType==="pairs"};room.discard.push(tile);p.drew=false;if(openingDiscard)room.firstDiscardPending=false;
     if(p.hand.length===0)finishHand(room,p,p.openType==="pairs"?"pair":p.opened?"normal":"hand",tile);
     else advance(room);
     emitRoom(room);
