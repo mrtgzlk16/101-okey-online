@@ -28,7 +28,7 @@ function isOkey(t, okey) { return !!t && !t.falseJoker && t.color===okey.color &
 function isIndicator(t,room){return !!t&&!t.falseJoker&&t.color===room.indicator.color&&t.n===room.indicator.n;}
 function valueOf(t, okey) {
   // Sahte okey, gösterge taşının kendisidir; joker değildir.
-  return t.falseJoker ? okey.n : t.n;
+  return t.falseJoker ? (okey.indicatorN || (okey.n===1?13:okey.n-1)) : t.n;
 }
 function sortHand(hand,okey) {
   const rank=c=>COLORS.indexOf(c);
@@ -37,7 +37,7 @@ function sortHand(hand,okey) {
 function canGroup(tiles,okey) {
   if (!Array.isArray(tiles) || tiles.length<3 || tiles.length>13) return false;
   const wild=tiles.filter(t=>isOkey(t,okey)).length;
-  const normal=tiles.filter(t=>!isOkey(t,okey));
+  const normal=tiles.filter(t=>!isOkey(t,okey)).map(t=>t.falseJoker?{...t,color:okey.indicatorColor,n:okey.indicatorN}:t);
   if (!normal.length) return false;
   // Same-number group: distinct colors, maximum four tiles.
   const sameNumber=normal.every(t=>t.n===normal[0].n) &&
@@ -155,7 +155,7 @@ function startHand(room) {
   let indicator=deck.pop();
   while(indicator.falseJoker){deck.unshift(indicator);indicator=deck.pop();}
   room.indicator=indicator;
-  room.okey={color:indicator.color,n:indicator.n===13?1:indicator.n+1};
+  room.okey={color:indicator.color,n:indicator.n===13?1:indicator.n+1,indicatorColor:indicator.color,indicatorN:indicator.n};
   room.deck=deck;room.discard=[];room.tableMelds=[];room.turn=0;room.firstDiscardPending=true;room.lastOpenTotal=0;room.lastPairCount=0;room.pendingSidePenalty=null;
   room.players.forEach((p,i)=>{
     p.hand=[];p.opened=false;p.openType=null;p.drew=false;
@@ -303,7 +303,7 @@ io.on("connection",socket=>{
     if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
     const p=current(room);if(room.firstDiscardPending)return cb({ok:false,error:"İlk oyuncu önce elindeki 22 taştan birini atmalı."});if(p.drew)return cb({ok:false,error:"Bu tur zaten taş çektin."});
     let tile;
-    if(source==="discard"){tile=room.discard.pop();const pending=room.pendingSidePenalty;if(pending){const isOkeyTile=isOkey(pending.tile,room.okey);const multiplier=(p.openType==="pairs"||pending.pairDiscard)?20:10;const penalty=isOkeyTile?101:valueOf(pending.tile,room.okey)*multiplier;addPoints(room,pending.discarderIndex,penalty);room.notice=room.players[pending.discarderIndex].name+" attığı taş alındığı için "+penalty+" ceza aldı.";room.pendingSidePenalty=null;}}
+    if(source==="discard"){if(!room.discard.length)return cb({ok:false,error:"Yandan alınacak taş yok."});tile=room.discard.pop();const pending=room.pendingSidePenalty;if(pending){const isOkeyTile=isOkey(pending.tile,room.okey);const multiplier=(p.openType==="pairs"||pending.pairDiscard)?20:10;const penalty=isOkeyTile?101:valueOf(pending.tile,room.okey)*multiplier;addPoints(room,pending.discarderIndex,penalty);room.notice=room.players[pending.discarderIndex].name+" attığı taş alındığı için "+penalty+" ceza aldı.";room.pendingSidePenalty=null;}}
     else tile=room.deck.pop();
     if(!tile)return cb({ok:false,error:"Buradan taş çekilemiyor."});
     p.hand.push(tile);p.drew=true;sortHand(p.hand,room.okey);emitRoom(room);cb({ok:true});
