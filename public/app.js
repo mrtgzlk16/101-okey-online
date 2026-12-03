@@ -21,7 +21,7 @@ function drawState(s){
  $("melds").querySelectorAll(".meld").forEach(el=>el.onclick=()=>{const ids=[...selected];if(!ids.length){$("notice").textContent="Önce ıstakandan işleyeceğin taşları seç.";return}emitAck("game:layoff",{meldIndex:Number(el.dataset.meld),tileIds:ids},()=>selected.clear())});
  const hand=me?.hand||[];for(const id of [...selected])if(!hand.some(t=>t.id===id))selected.delete(id);const chosen=hand.filter(t=>selected.has(t.id));const selectedPoints=chosen.reduce((n,t)=>n+(t.falseJoker?(s.indicator?.n||0):t.n||0),0);let pairPreview=0;const pairPool=chosen.filter(t=>!t.falseJoker&&!(t.color===s.indicator?.color&&t.n===s.indicator?.n));const pairUsed=new Set();for(let i=0;i<pairPool.length;i++){if(pairUsed.has(i))continue;for(let j=i+1;j<pairPool.length;j++){if(!pairUsed.has(j)&&pairPool[i].color===pairPool[j].color&&pairPool[i].n===pairPool[j].n){pairUsed.add(i);pairUsed.add(j);pairPreview++;break}}} $("selectionInfo").textContent=`Seçili: ${chosen.length} taş · ${selectedPoints} puan · ${pairPreview} çift`;
  handOrder=handOrder.filter(id=>id===null||hand.some(t=>t.id===id));while(handOrder.length<22)handOrder.push(null);handOrder=handOrder.slice(0,22);for(const t of hand)if(!handOrder.includes(t.id)){let slot=handOrder.indexOf(null);if(slot<0){handOrder.push(t.id);slot=handOrder.length-1}handOrder[slot]=t.id;}
- $("hand").innerHTML=handOrder.map((id,slot)=>{const t=hand.find(x=>x.id===id);return `<div class="rack-cell" data-slot="${slot}">${t?`<div class="tile ${t.color==="Mavi"?"blue":t.color==="Siyah"?"black":t.color==="Sarı"?"yellow":""} ${selected.has(t.id)?"selected":""}" draggable="true" data-id="${t.id}" title="${t.color} ${t.n||"Sahte okey"}">${t.falseJoker?"★":t.n}</div>`:""}</div>`}).join("");
+ $("hand").innerHTML=handOrder.map((id,slot)=>{const t=hand.find(x=>x.id===id);return `<div class="rack-cell" data-slot="${slot}">${t?`<div class="tile ${t.color==="Mavi"?"blue":t.color==="Siyah"?"black":t.color==="Sarı"?"yellow":""} ${selected.has(t.id)?"selected":""}" data-id="${t.id}" title="${t.color} ${t.n||"Sahte okey"}">${t.falseJoker?"★":t.n}</div>`:""}</div>`}).join("");
  $("hand").querySelectorAll(".tile").forEach(el=>{el.onclick=()=>{if(suppressClick)return;const id=el.dataset.id;selected.has(id)?selected.delete(id):selected.add(id);drawState(state)};});
  const myTurn=!!s.players.find(p=>p.isCurrent&&p.hand),drew=!!me?.drew,initialDiscard=!!me?.initialDiscard;
  $("drawDeck").disabled=!myTurn||drew||initialDiscard||s.drawCount===0;$("drawDiscard").disabled=!myTurn||drew||initialDiscard||!s.discardTop;
@@ -43,38 +43,53 @@ $("code").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase(
 socket.on("game:state",drawState);socket.on("game:error",say);
 function startPointerDrag(e,kind,id=null){
  if(e.button!==undefined&&e.button!==0)return;
- dragState={kind,id,x:e.clientX,y:e.clientY,moved:false};suppressClick=false;
+ e.preventDefault();
+ dragState={kind,id,x:e.clientX,y:e.clientY,moved:false,pointerId:e.pointerId};
  if(kind==="tile")e.currentTarget.classList.add("dragging");else e.currentTarget.classList.add("drag-source");
+ try{e.currentTarget.setPointerCapture(e.pointerId)}catch{}
 }
 document.addEventListener("pointerdown",e=>{
  const tile=e.target.closest("#hand .tile");
  if(tile){startPointerDrag(e,"tile",tile.dataset.id);return}
  const pile=e.target.closest("#drawDeck,#drawDiscard");
  if(pile&&!pile.disabled)startPointerDrag(e,pile.id==="drawDiscard"?"discard":"deck");
-});
+},{passive:false});
 document.addEventListener("pointermove",e=>{
  if(!dragState)return;
- if(Math.hypot(e.clientX-dragState.x,e.clientY-dragState.y)>7)dragState.moved=true;
- if(dragState.moved){const target=document.elementFromPoint(e.clientX,e.clientY)?.closest("#hand,#drawDeck,#drawDiscard");document.querySelectorAll(".drop-target").forEach(x=>x.classList.remove("drop-target"));if(target)target.classList.add("drop-target");}
+ if(Math.hypot(e.clientX-dragState.x,e.clientY-dragState.y)>5)dragState.moved=true;
+ if(dragState.moved){
+  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest("#hand .rack-cell,#hand,#drawDeck,#drawDiscard");
+  document.querySelectorAll(".drop-target").forEach(x=>x.classList.remove("drop-target"));
+  if(target)target.classList.add("drop-target");
+ }
 });
-document.addEventListener("pointerup",e=>{
+function finishPointerDrag(e){
  if(!dragState)return;
  const drag=dragState;dragState=null;
  document.querySelectorAll(".dragging,.drag-source,.drop-target").forEach(x=>x.classList.remove("dragging","drag-source","drop-target"));
  if(!drag.moved)return;
- suppressClick=true;setTimeout(()=>suppressClick=false,0);
+ suppressClick=true;requestAnimationFrame(()=>{suppressClick=false});
  const target=document.elementFromPoint(e.clientX,e.clientY)?.closest("#hand .rack-cell,#hand .tile,#hand,#drawDeck,#drawDiscard");
  if(!target)return;
  const me=state?.players.find(p=>p.hand),myTurn=!!state?.players.find(p=>p.isCurrent&&p.hand);
  if(!myTurn)return;
  if(drag.kind==="tile"){
   if(target.id==="drawDiscard"||target.id==="drawDeck"){if(drag.id&&target.id==="drawDiscard")emitAck("game:discard",drag.id,()=>selected.clear());return;}
-  const cell=target.closest?.(".rack-cell")||(target.matches?.(".rack-cell")?target:null);
-  if(cell){const from=handOrder.indexOf(drag.id),to=Number(cell.dataset.slot);if(from>=0&&to>=0&&from!==to){const displaced=handOrder[to];handOrder[to]=drag.id;handOrder[from]=displaced||null;drawState(state);}}
- }else if(drag.kind==="discard"&&(target.id==="hand"||target.closest?.("#hand"))){if(!me?.drew&&!me?.initialDiscard)emitAck("game:draw","discard");}
- else if(drag.kind==="deck"&&(target.id==="hand"||target.closest?.("#hand"))){if(!me?.drew&&!me?.initialDiscard)emitAck("game:draw","deck");}
-});
-
+  const cell=target.matches?.(".rack-cell")?target:target.closest?.(".rack-cell");
+  if(cell){
+   const from=handOrder.indexOf(drag.id),to=Number(cell.dataset.slot);
+   if(from>=0&&Number.isInteger(to)&&to>=0&&to<22&&from!==to){
+    const next=handOrder.slice(),displaced=next[to];next[to]=drag.id;next[from]=displaced||null;handOrder=next;drawState(state);
+   }
+  }
+ }else if(drag.kind==="discard"&&(target.id==="hand"||target.closest?.("#hand"))){
+  if(!me?.drew&&!me?.initialDiscard)emitAck("game:draw","discard");
+ }else if(drag.kind==="deck"&&(target.id==="hand"||target.closest?.("#hand"))){
+  if(!me?.drew&&!me?.initialDiscard)emitAck("game:draw","deck");
+ }
+}
+document.addEventListener("pointerup",finishPointerDrag);
+document.addEventListener("pointercancel",finishPointerDrag);
 document.addEventListener("click",e=>{
  if(suppressClick&&e.target.closest("#drawDeck,#drawDiscard")){e.preventDefault();e.stopImmediatePropagation();}
 },true);
