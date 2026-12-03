@@ -41,18 +41,17 @@ $("openPairs").onclick=()=>{const ids=[...selected];emitAck("game:openPairs",ids
 $("next").onclick=()=>emitAck("game:next",null);
 $("code").addEventListener("input",e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,4));
 socket.on("game:state",drawState);socket.on("game:error",say);
-function startPointerDrag(e,kind,id=null){
+function startPointerDrag(e,kind,id=null,source=null){
  if(e.button!==undefined&&e.button!==0)return;
  e.preventDefault();
- dragState={kind,id,x:e.clientX,y:e.clientY,moved:false,pointerId:e.pointerId};
- if(kind==="tile")e.currentTarget.classList.add("dragging");else e.currentTarget.classList.add("drag-source");
- try{e.currentTarget.setPointerCapture(e.pointerId)}catch{}
+ dragState={kind,id,x:e.clientX,y:e.clientY,moved:false,pointerId:e.pointerId,source};
+ if(source)source.classList.add(kind==="tile"?"dragging":"drag-source");
 }
 document.addEventListener("pointerdown",e=>{
  const tile=e.target.closest("#hand .tile");
- if(tile){startPointerDrag(e,"tile",tile.dataset.id);return}
+ if(tile){startPointerDrag(e,"tile",tile.dataset.id,tile);return}
  const pile=e.target.closest("#drawDeck,#drawDiscard");
- if(pile&&!pile.disabled)startPointerDrag(e,pile.id==="drawDiscard"?"discard":"deck");
+ if(pile&&!pile.disabled)startPointerDrag(e,pile.id==="drawDiscard"?"discard":"deck",null,pile);
 },{passive:false});
 document.addEventListener("pointermove",e=>{
  if(!dragState)return;
@@ -69,7 +68,8 @@ function finishPointerDrag(e){
  document.querySelectorAll(".dragging,.drag-source,.drop-target").forEach(x=>x.classList.remove("dragging","drag-source","drop-target"));
  if(!drag.moved)return;
  suppressClick=true;requestAnimationFrame(()=>{suppressClick=false});
- const target=document.elementFromPoint(e.clientX,e.clientY)?.closest("#hand .rack-cell,#hand .tile,#hand,#drawDeck,#drawDiscard");
+ const hit=document.elementFromPoint(e.clientX,e.clientY);
+ const target=hit?.closest("#hand .rack-cell,#hand .tile,#hand,#drawDeck,#drawDiscard");
  if(!target)return;
  const me=state?.players.find(p=>p.hand),myTurn=!!state?.players.find(p=>p.isCurrent&&p.hand);
  if(!myTurn)return;
