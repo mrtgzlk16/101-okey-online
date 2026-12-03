@@ -161,7 +161,7 @@ function startHand(room) {
   room.okey={color:indicator.color,n:indicator.n===13?1:indicator.n+1,indicatorColor:indicator.color,indicatorN:indicator.n};
   room.deck=deck;room.discard=[];room.tableMelds=[];room.turn=0;room.firstDiscardPending=true;room.lastOpenTotal=0;room.lastPairCount=0;room.pendingSidePenalty=null;
   room.players.forEach((p,i)=>{
-    p.hand=[];p.opened=false;p.openType=null;p.drew=false;
+    p.hand=[];p.opened=false;p.openType=null;p.drew=false;p.mustOpenAfterSideDraw=false;
     for(let j=0;j<(i===0?22:21);j++)p.hand.push(room.deck.pop());
     sortHand(p.hand,room.okey);
   });
@@ -181,6 +181,17 @@ function finishHand(room,p,kind,lastTile){
 }
 function advance(room){room.turn=(room.turn+1)%4;}
 
+function canOpenSeriesWithHand(hand,room){
+ const threshold=room.settings.scoringMode==="fold"&&room.lastOpenTotal?room.lastOpenTotal+1:101;
+ const candidates=botMeldCandidates(hand,room);
+ const used=new Set();let total=0;
+ for(const c of candidates){if(c.ids.some(i=>used.has(i)))continue;c.ids.forEach(i=>used.add(i));total+=c.points;if(total>=threshold)return true;}
+ return false;
+}
+function canOpenPairsWithHand(hand,room){
+ const required=room.settings.scoringMode==="fold"&&room.lastPairCount?room.lastPairCount+1:5;
+ return findPairs(hand.filter(t=>!isIndicator(t,room))).length>=required;
+}
 function botMeldCandidates(hand,room){
  const out=[];
  function walk(start,ids){
@@ -252,7 +263,7 @@ function botPlay(room) {
   }else if(opening?.kind==="pairs"){
    const ids=new Set(opening.pairs.flat().map(i=>p.hand[i].id));
    opening.pairs.forEach(pair=>room.tableMelds.push({owner:p.name,kind:"pair",tiles:pair.map(i=>p.hand[i])}));
-   p.hand=p.hand.filter(t=>!ids.has(t.id));p.opened=true;p.openType="pairs";room.lastPairCount=opening.pairs.length;
+   p.hand=p.hand.filter(t=>!ids.has(t.id));p.opened=true;p.mustOpenAfterSideDraw=false;p.openType="pairs";room.lastPairCount=opening.pairs.length;
    if(opening.pairs.length>=7)addPoints(room,room.players.indexOf(p),-101);
    room.notice=p.name+" çift açtı.";
   }
@@ -306,16 +317,24 @@ io.on("connection",socket=>{
     if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
     const p=current(room);if(room.firstDiscardPending)return cb({ok:false,error:"İlk oyuncu önce elindeki 22 taştan birini atmalı."});if(p.drew)return cb({ok:false,error:"Bu tur zaten taş çektin."});
     let tile;
-    if(source==="discard"){if(!room.discard.length)return cb({ok:false,error:"Yandan alınacak taş yok."});tile=room.discard.pop();const pending=room.pendingSidePenalty;if(pending){const isOkeyTile=isOkey(pending.tile,room.okey);const multiplier=(p.openType==="pairs"||pending.pairDiscard)?20:10;const penalty=isOkeyTile?101:valueOf(pending.tile,room.okey)*multiplier;addPoints(room,pending.discarderIndex,penalty);room.notice=room.players[pending.discarderIndex].name+" attığı taş alındığı için "+penalty+" ceza aldı.";room.pendingSidePenalty=null;}}
-    else tile=room.deck.pop();
+    if(source==="discard"){
+      if(!room.discard.length)return cb({ok:false,error:"Yandan alınacak taş yok."});
+      const candidate=room.discard[room.discard.length-1];
+      const possibleHand=[...p.hand,candidate];
+      if(!canOpenSeriesWithHand(possibleHand,room)&&!canOpenPairsWithHand(possibleHand,room))
+        return cb({ok:false,error:"Yandan taş alabilmek için bu taşla 101 seri veya geçerli çift açabilecek durumda olmalısın."});
+      tile=room.discard.pop();
+      const pending=room.pendingSidePenalty;
+      if(pending){const isOkeyTile=isOkey(pending.tile,room.okey);const multiplier=(p.openType==="pairs"||pending.pairDiscard)?20:10;const penalty=isOkeyTile?101:valueOf(pending.tile,room.okey)*multiplier;addPoints(room,pending.discarderIndex,penalty);room.notice=room.players[pending.discarderIndex].name+" attığı taş alındığı için "+penalty+" ceza aldı.";room.pendingSidePenalty=null;}
+    }else tile=room.deck.pop();
     if(!tile)return cb({ok:false,error:"Buradan taş çekilemiyor."});
-    p.hand.push(tile);p.drew=true;sortHand(p.hand,room.okey);emitRoom(room);cb({ok:true});
+    p.hand.push(tile);p.drew=true;p.mustOpenAfterSideDraw=source==="discard";sortHand(p.hand,room.okey);emitRoom(room);cb({ok:true});
   });
   socket.on("game:open",(groups,cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Sıra sende değil."});
     const p=current(room);if(!p.drew)return cb({ok:false,error:"Önce taş çekmelisin."});if(p.opened)return cb({ok:false,error:"Açılış türünü değiştiremezsin; tekrar seri açamazsın."});
     const result=validateOpen(p,groups,room);if(!result.ok)return cb(result);
-    p.opened=true;p.openType="series";const openingTotal=result.resolved.reduce((sum,g)=>sum+groupPoints(g,room.okey),0);room.lastOpenTotal=openingTotal;if(openingTotal>=153)addPoints(room,room.players.indexOf(p),-101);
+    p.opened=true;p.mustOpenAfterSideDraw=false;p.openType="series";const openingTotal=result.resolved.reduce((sum,g)=>sum+groupPoints(g,room.okey),0);room.lastOpenTotal=openingTotal;if(openingTotal>=153)addPoints(room,room.players.indexOf(p),-101);
     p.hand=p.hand.filter(t=>!result.ids.includes(t.id));
     result.resolved.forEach(g=>room.tableMelds.push({owner:p.name,kind:"series",tiles:g}));
     sortHand(p.hand,room.okey);room.notice=`${p.name} 101 açtı.`;emitRoom(room);cb({ok:true});
@@ -344,9 +363,9 @@ io.on("connection",socket=>{
   });
   socket.on("game:discard",(tileId,cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
-    const p=current(room);const openingDiscard=room.firstDiscardPending&&p.hand.length===22&&!p.drew;if(!p.drew&&!openingDiscard)return cb({ok:false,error:"Önce taş çekmelisin."});
+    const p=current(room);const openingDiscard=room.firstDiscardPending&&p.hand.length===22&&!p.drew;if(!p.drew&&!openingDiscard)return cb({ok:false,error:"Önce taş çekmelisin."});if(p.mustOpenAfterSideDraw&&!p.opened)return cb({ok:false,error:"Yandan aldığın taşı kullanarak önce seri veya çift açmalısın; açmadan taş atamazsın."});
     const tile=p.hand.find(t=>t.id===tileId);if(!tile)return cb({ok:false,error:"Bu taş elinde yok."});
-    p.hand=p.hand.filter(t=>t.id!==tileId);room.pendingSidePenalty={discarderIndex:room.turn,tile,pairDiscard:p.openType==="pairs"};room.discard.push(tile);p.drew=false;if(openingDiscard)room.firstDiscardPending=false;
+    p.hand=p.hand.filter(t=>t.id!==tileId);p.mustOpenAfterSideDraw=false;room.pendingSidePenalty={discarderIndex:room.turn,tile,pairDiscard:p.openType==="pairs"};room.discard.push(tile);p.drew=false;if(openingDiscard)room.firstDiscardPending=false;
     if(p.hand.length===0)finishHand(room,p,p.openType==="pairs"?"pair":p.opened?"normal":"hand",tile);
     else advance(room);
     emitRoom(room);
