@@ -5,26 +5,28 @@ function safe(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;"
 function emitAck(event,data,done){socket.emit(event,data,r=>{if(!r?.ok){$("notice").textContent=r?.error||"İşlem yapılamadı.";return}if(done)done(r)})}
 function drawState(s){
  state=s;roomCode=s.code;
- if(s.status==="waiting"){view("lobby");$("roomCode").textContent=s.code;$("seats").innerHTML=s.players.map((p,i)=>`<div class="seat active"><small>KOLTUK ${i+1}</small><b>${safe(p.name)}</b><small>${p.isBot?"Bot":"Çevrimiçi"}</small></div>`).join("")+Array.from({length:4-s.players.length},(_,i)=>`<div class="seat"><small>KOLTUK ${s.players.length+i+1}</small><b>Oyuncu bekleniyor</b><small>Boş koltuk</small></div>`).join("");$("lobbyText").textContent=`${s.players.filter(p=>!p.isBot).length}/4 oyuncu katıldı. Eksik koltuklar botlarla tamamlanabilir.`;return}
- view("game");$("gameCode").textContent="ODA "+s.code;$("indicator").textContent=`Gösterge: ${s.indicator.color} ${s.indicator.n} · Okey: ${s.okey.color} ${s.okey.n}`;$("notice").textContent=s.notice||"";
+ if(s.status==="waiting"){view("lobby");$("roomCode").textContent=s.code;
+ $("roomSettings").innerHTML=`<span>${s.settings?.gameMode==="teams"?"EŞLİ":"TEKLİ"} OYUN</span><span>${s.settings?.scoringMode==="fold"?"KATLAMALI":"KATLAMASIZ"}</span><span>11 EL</span>`;
+ $("seats").innerHTML=s.players.map((p,i)=>`<div class="seat active"><small>KOLTUK ${i+1}</small><b>${safe(p.name)}</b><small>${p.isBot?"Yapay zekâ":"Masada"}</small></div>`).join("")+Array.from({length:4-s.players.length},(_,i)=>`<div class="seat"><small>KOLTUK ${s.players.length+i+1}</small><b>Oyuncu bekleniyor</b><small>Boş koltuk</small></div>`).join("");
+ $("lobbyText").textContent=`${s.players.filter(p=>!p.isBot).length}/4 oyuncu masada. Boş koltuklar oyun başlayınca botlarla tamamlanır.`;return}
+ view("game");$("gameCode").textContent="MASA "+s.code;$("indicator").textContent=`Gösterge: ${s.indicator.color} ${s.indicator.n} · Okey: ${s.okey.color} ${s.okey.n}`;$("notice").textContent=s.notice||"";
  const me=s.players.find(p=>p.hand);$("myPoints").textContent=me?me.points+" PUAN":"";
  $("players").innerHTML=s.players.map(p=>`<div class="player ${p.isCurrent?"current":""}">${safe(p.name)}<small>${p.points} puan · ${p.handCount} taş</small></div>`).join("");
  $("scores").innerHTML=s.players.map(p=>`<div class="score">${safe(p.name)}<b>${p.points} puan</b></div>`).join("");
- $("drawDiscard").innerHTML=s.discardTop?`${s.discardTop.falseJoker?"★":s.discardTop.n}<small>YERDEN ÇEK</small>`:"—<small>YERDEN ÇEK</small>";
- $("drawDeck").innerHTML=`${s.drawCount}<small>DESTE ÇEK</small>`;
+ $("drawDiscard").innerHTML=s.discardTop?`${s.discardTop.falseJoker?"★":s.discardTop.n}<small>YANDAN AL</small>`:"—<small>YANDAN AL</small>";
+ $("drawDeck").innerHTML=`${s.drawCount}<small>ORTADAN ÇEK</small>`;
  $("melds").innerHTML=(s.tableMelds||[]).map(m=>`<div class="meld">${safe(m.owner)}: ${m.tiles.map(t=>t.falseJoker?"★":t.n).join(" · ")}</div>`).join("");
  const hand=me?.hand||[];for(const id of [...selected])if(!hand.some(t=>t.id===id))selected.delete(id);
- $("hand").innerHTML=hand.map(t=>`<div class="tile ${t.color==="Mavi"?"blue":t.color==="Siyah"?"black":""} ${selected.has(t.id)?"selected":""}" data-id="${t.id}" title="${t.color} ${t.n||"Sahte okey"}">${t.falseJoker?"★":t.n}</div>`).join("");
+ $("hand").innerHTML=hand.map(t=>`<div class="tile ${t.color==="Mavi"?"blue":t.color==="Siyah"?"black":t.color==="Sarı"?"yellow":""} ${selected.has(t.id)?"selected":""}" data-id="${t.id}" title="${t.color} ${t.n||"Sahte okey"}">${t.falseJoker?"★":t.n}</div>`).join("");
  $("hand").querySelectorAll(".tile").forEach(el=>el.onclick=()=>{const id=el.dataset.id;selected.has(id)?selected.delete(id):selected.add(id);drawState(state)});
  const myTurn=!!s.players.find(p=>p.isCurrent&&p.hand),drew=!!me?.drew;
  $("drawDeck").disabled=!myTurn||drew||s.drawCount===0;$("drawDiscard").disabled=!myTurn||drew||!s.discardTop;
- $("discard").disabled=!myTurn||!drew||selected.size!==1;
- $("open101").disabled=!myTurn||!drew||selected.size<3;$("openPairs").disabled=!myTurn||!drew||selected.size<10;
+ $("discard").disabled=!myTurn||!drew||selected.size!==1;$("open101").disabled=!myTurn||!drew||selected.size<3;$("openPairs").disabled=!myTurn||!drew||selected.size<10;
  $("between").classList.toggle("hidden",s.status!=="between"&&s.status!=="finished");
  if(s.status==="between"||s.status==="finished"){$("betweenText").textContent=s.notice;$("next").classList.toggle("hidden",s.status==="finished"||s.ownerId!==socket.id)}
 }
-$("create").onclick=()=>socket.emit("room:create",{name:$("name").value||"Oyuncu"},r=>{if(r.ok)roomCode=r.code;else say(r.error)});
-$("join").onclick=()=>socket.emit("room:join",{code:$("code").value.toUpperCase(),name:$("name").value||"Oyuncu"},r=>{if(!r.ok)say(r.error)});
+$("create").onclick=()=>{const name=$("name").value.trim();if(!name){say("Masaya oturmadan önce adını yaz.");return}socket.emit("room:create",{name,gameMode:$("gameMode").value,scoringMode:$("scoringMode").value},r=>{if(r.ok)roomCode=r.code;else say(r.error)})};
+$("join").onclick=()=>{const name=$("name").value.trim();if(!name){say("Masaya katılmadan önce adını yaz.");return}socket.emit("room:join",{code:$("code").value.toUpperCase(),name},r=>{if(!r.ok)say(r.error)})};
 $("start").onclick=()=>socket.emit("room:start",r=>{if(!r.ok)$("lobbyText").textContent=r.error});
 $("copy").onclick=()=>navigator.clipboard?.writeText(roomCode).then(()=>$("copy").textContent="Kopyalandı ✓");
 $("homeBtn").onclick=()=>{socket.emit("room:leave");roomCode=null;state=null;view("home")};
