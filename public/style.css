@@ -116,3 +116,8 @@
  .rack-cell{width:28px;height:47px}
  .rack-cell .tile{width:28px;height:43px}
 }
+
+
+/* Live 101 Plus-inspired move guidance */
+.opening-guide{font:800 10px system-ui;letter-spacing:.4px;color:#f4dfad;margin:0 0 5px;text-align:center}
+.selection-info{font:10px system-ui;color:#d3e3e2;margin:0 0 7px;text-align:center}
