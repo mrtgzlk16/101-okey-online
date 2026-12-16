@@ -11,8 +11,9 @@ function myPlayer(){return state?.players.find(p=>p.hand)}
 function isInd(t,s){return !t.falseJoker&&t.color===s.indicator.color&&t.n===s.indicator.n}
 function openTarget(){return state.settings?.scoringMode==="fold"&&state.lastOpenTotal?state.lastOpenTotal+1:101}
 function bestFor(hand,okey){const key=okey.color+okey.n+hand.map(t=>t.id).sort().join();if(bestCache.key!==key)bestCache={key,val:OkeyCore.bestOpening(hand,okey)};return bestCache.val}
+function rackCols(){return matchMedia("(max-width:600px) and (orientation:portrait)").matches?11:22}
 function arrangeRack(groups,hand){
- const cols=matchMedia("(max-width:600px) and (orientation:portrait)").matches?11:22,used=new Set(groups.flat().map(t=>t.id));
+ const cols=rackCols(),used=new Set(groups.flat().map(t=>t.id));
  const rank=t=>t.falseJoker?99:["Kırmızı","Sarı","Mavi","Siyah"].indexOf(t.color)*20+t.n;
  const rest=hand.filter(t=>!used.has(t.id)).sort((a,b)=>rank(a)-rank(b));
  const out=new Array(44).fill(null);let i=0;
@@ -74,7 +75,7 @@ $("openPairs").onclick=()=>{let ids=[...selected];
   if(ps.length*2>=me.hand.length)ps=ps.slice(0,-1);
   ids=ps.flat().map(t=>t.id);}
  emitAck("game:openPairs",ids,()=>{selected.clear();drawState(state)})};
-$("sortSeries").onclick=()=>{const hand=myPlayer()?.hand;if(!hand)return;arrangeRack(OkeyCore.solve(hand,state.okey,false).groups,hand)};
+$("sortSeries").onclick=()=>{const hand=myPlayer()?.hand;if(!hand)return;handOrder=OkeyCore.seriesRack(hand,state.okey,rackCols());selected.clear();drawState(state)};
 $("sortPairs").onclick=()=>{const hand=myPlayer()?.hand;if(!hand)return;arrangeRack(OkeyCore.pairs(hand,state.okey),hand)};
 window.addEventListener("resize",()=>{if(state&&state.status!=="waiting")drawState(state)});
 $("next").onclick=()=>socket.emit("game:next",r=>{if(!r?.ok)$("notice").textContent=r?.error||"İşlem yapılamadı."});

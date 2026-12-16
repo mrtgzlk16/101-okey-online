@@ -74,6 +74,44 @@
     while(wild.length>=2)out.push([wild.shift(),wild.shift()]);
     return out;
   }
-  const api={solve,bestOpening,pairs};
+  // "Seri diz": tam perler, yarım seriler, aynı sayılılar, sonra tekler. 44 karelik dizilim döner.
+  function seriesRack(tiles,okey,cols){
+    const full=solve(tiles,okey,false).groups;
+    const used=new Set(full.flat());
+    let rest=tiles.filter(t=>!used.has(t));
+    const wild=rest.filter(t=>isWild(t,okey));
+    rest=rest.filter(t=>!isWild(t,okey)).sort((a,b)=>keyOf(a,okey)-keyOf(b,okey));
+    const num=t=>keyOf(t,okey)%13, col=t=>Math.floor(keyOf(t,okey)/13);
+    const runs=[],left=[];
+    while(rest.length){
+      const run=[rest.shift()];
+      for(;;){const last=run[run.length-1],i=rest.findIndex(x=>col(x)===col(last)&&num(x)===num(last)+1);
+        if(i<0)break;run.push(rest.splice(i,1)[0]);}
+      (run.length>1?runs:left).push(run.length>1?run:run[0]);
+    }
+    const sets=[],singles=[];
+    left.sort((a,b)=>num(a)-num(b)||col(a)-col(b));
+    while(left.length){
+      const set=[left.shift()];
+      for(let i=0;i<left.length;)if(num(left[i])===num(set[0])&&!set.some(x=>col(x)===col(left[i])))set.push(left.splice(i,1)[0]);else i++;
+      if(set.length>1)sets.push(set);else singles.push(set[0]);
+    }
+    singles.sort((a,b)=>keyOf(a,okey)-keyOf(b,okey));
+    const blocks=[...full,...wild.map(t=>[t]),...runs,...sets];
+    function place(list){
+      const out=new Array(44).fill(null);let i=0;
+      for(const g of list){
+        if(i%cols&&i%cols+g.length>cols)i+=cols-i%cols;
+        if(i+g.length>44)return null;
+        for(const t of g)out[i++]=t.id;
+        if(i%cols)i++;
+      }
+      return out;
+    }
+    const one=singles.map(t=>[t]);
+    return place([...blocks,...one])||place(singles.length?[...blocks,singles]:blocks)
+      ||[...[...blocks.flat(),...singles].map(t=>t.id),...new Array(44)].slice(0,44).map(x=>x||null);
+  }
+  const api={solve,bestOpening,pairs,seriesRack};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.OkeyCore=api;
 })(this);

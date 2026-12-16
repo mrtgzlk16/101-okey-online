@@ -116,3 +116,14 @@ test("otomatik açılış atmak için elde bir taş bırakır", () => {
   const hand = [3,4,5,6].map(n => tile("Sarı", n));
   assert.ok(OkeyCore.bestOpening(hand, okey).groups.flat().length < hand.length);
 });
+
+test("seri diz: hiçbir taş kaybolmaz veya iki kez dizilmez, yarım seriler yan yana durur", () => {
+  for (const cols of [11, 22]) for (let r = 0; r < 500; r++) {
+    const hand = makeDeck().slice(0, 22);
+    const ids = OkeyCore.seriesRack(hand, okey, cols).filter(Boolean);
+    assert.deepEqual(ids.sort(), hand.map(t => t.id).sort());
+  }
+  const hand = [tile("Sarı", 2), tile("Mavi", 9), tile("Sarı", 3), tile("Siyah", 6)];
+  const rack = OkeyCore.seriesRack(hand, okey, 22);
+  assert.equal(rack.indexOf("Sarı3"), rack.indexOf("Sarı2") + 1);
+});
