@@ -99,3 +99,20 @@ test("yalnızca bitiren açmışsa okeyle bitişte rakiplere 4 kat yazılır", (
   finishHand(room, room.players[0], "normal", tile("Kırmızı", 5));
   assert.deepEqual(room.players.map(x => x.points), [-202, 808, 808, 808]);
 });
+
+const OkeyCore = require("../public/okey.js");
+
+test("eldeki en yüksek perler bulunur ve okey en değerli yerde kullanılır", () => {
+  const hand = [10,11,12,13].flatMap(n => ["Sarı","Mavi","Siyah"].map(c => tile(c, n)));
+  assert.equal(OkeyCore.solve(hand, okey, false).points, 138);
+  assert.equal(OkeyCore.solve([tile("Sarı",11), tile("Sarı",12), tile("Kırmızı",5)], okey, true).points, 36);
+});
+
+test("perlere girmeyen taş varsa tam bölme reddedilir", () => {
+  assert.equal(OkeyCore.solve([tile("Sarı",1), tile("Sarı",2), tile("Sarı",3), tile("Mavi",9)], okey, true), null);
+});
+
+test("otomatik açılış atmak için elde bir taş bırakır", () => {
+  const hand = [3,4,5,6].map(n => tile("Sarı", n));
+  assert.ok(OkeyCore.bestOpening(hand, okey).groups.flat().length < hand.length);
+});

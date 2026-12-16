@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102b22"><title>Yurdumuz Kıraathanesi · 101 Okey</title><link rel="stylesheet" href="/style.css"></head>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102b22"><title>Yurdumuz Kıraathanesi · 101 Okey</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/game.css"></head>
 <body>
 <header><a class="brand"><span class="brand-mark">101</span><span>YURDUMUZ <em>KIRAATHANESİ</em><small>GELENEKSEL OKEY KEYFİ · ONLINE</small></span></a><span class="online"><i></i> Çevrimiçi masa</span></header>
 <main>
@@ -13,15 +13,27 @@
  <button id="create" class="gold">✦ Yeni masa oluştur</button><div class="or"><span>VEYA ODA KODUYLA KATIL</span></div><div class="join"><input id="code" maxlength="4" placeholder="ODA KODU"><button id="join">Katıl</button></div><small id="msg"></small></div>
 </section>
 <section id="lobby" class="box hidden"><div class="head"><div><small class="eyebrow">ÖZEL MASA</small><h2>Arkadaşlarını bekliyoruz</h2></div><button id="homeBtn" class="subtle">Ana sayfa</button></div><div class="codebox"><span>MASA KODUNU ARKADAŞLARINLA PAYLAŞ</span><b id="roomCode">----</b><button id="copy">Kodu kopyala</button></div><div id="roomSettings" class="room-settings"></div><div id="seats" class="seats"></div><p id="lobbyText"></p><button id="start" class="gold wide">Masayı başlat →</button></section>
-<section id="game" class="hidden"><div class="gamehead"><div><small class="eyebrow">YURDUMUZ KIRAATHANESİ</small><h2>101 Okey Masası</h2></div><span id="gameCode" class="pill"></span></div><div class="felt"><div class="table-plaque"><span>✦</span><strong>YURDUMUZ KIRAATHANESİ</strong><span>✦</span></div>
-<div id="players" class="seat-layout"></div><div class="middle">
- <div class="dslot d-tl"><small>KARŞIDAN ATILAN</small><span id="dTop"></span></div>
- <div class="dslot d-tr"><small>SAĞDAN ATILAN</small><span id="dRight"></span></div>
- <div class="center"><div class="piles"><button class="pile" id="drawDeck" aria-label="Desteden taş al"></button><div class="okeybox"><span id="okeyTile"></span><small>OKEY</small></div><div class="okeybox"><span id="indTile"></span><small>GÖSTERGE</small></div></div><div id="notice" class="notice">Oyun başlıyor…</div></div>
- <button class="dslot d-bl" id="drawDiscard" aria-label="Yandan taş al"></button>
- <button class="dslot d-br" id="myDiscard" type="button" aria-label="Taş atma alanı"></button>
+<section id="game" class="hidden"><div class="table">
+ <div class="topbar"><span class="tname">YURDUMUZ KIRAATHANESİ</span><span id="openingGuide" class="opening-guide"></span><span id="gameCode" class="gcode"></span></div>
+ <div id="players" class="opponents"></div>
+ <div class="board">
+  <div class="side">
+   <div class="dslot"><small>KARŞIDAN</small><span id="dTop"></span></div>
+   <button class="dslot" id="drawDiscard" aria-label="Yandan taş al"></button>
+  </div>
+  <div class="opened"><div class="opened-title">AÇILAN TAŞLAR</div><div id="melds" class="melds"></div><div class="opened-empty">Açılan seriler ve çiftler burada görünecek</div></div>
+  <div class="side">
+   <div class="dslot"><small>SAĞDAN</small><span id="dRight"></span></div>
+   <button class="dslot mine" id="myDiscard" type="button" aria-label="Taş atma alanı"></button>
+  </div>
  </div>
-<div id="melds" class="melds"></div>
-<div class="handarea"><div id="openingGuide" class="opening-guide">Seri açılışı: 101 puan · Çift açılışı: 5 çift</div><div id="selectionInfo" class="selection-info">Seçili: 0 taş · 0 puan · 0 çift</div><div class="handtitle"><span id="mySeatName">SENİN ISTAKAN</span> <b id="myPoints">0 PUAN</b></div><div id="hand" class="hand" data-drop="hand" aria-label="Kendi ıstakan"></div><div class="controls"><button id="open101">Seri aç</button><button id="openPairs">Çift aç</button><button id="discard" class="gold">Taş at</button></div><div class="hint">Taşını atmak için sağdaki “Buraya at” alanına sürükle; soldaki taşı almak için kendi ıstakana sürükle. Taşları ıstakanın istediğin boş konumuna sürükleyerek yerleştir. Masadaki gruba tıklayarak seçili taşlarını işle.</div></div></div>
-<div id="scores" class="scores"></div><div id="between" class="between hidden"><b id="betweenText"></b><button id="next" class="gold">Yeni el</button></div></section>
-</main><footer>YURDUMUZ KIRAATHANESİ · DOSTLUKLA OYNANIR</footer><script src="/socket.io/socket.io.js"></script><script src="/app.js"></script></body></html>
+ <div class="deckrow"><button class="pile" id="drawDeck" aria-label="Desteden taş al"></button><div class="okeybox"><span id="okeyTile"></span><small>OKEY</small></div><div class="okeybox"><span id="indTile"></span><small>GÖSTERGE</small></div><div class="status"><b id="turnInfo"></b><div id="notice" class="notice"></div></div></div>
+ <div class="rackarea">
+  <div class="rackinfo"><span id="mySeatName"></span><span id="handInfo"></span><span id="selectionInfo"></span><b id="myPoints"></b></div>
+  <div id="hand" class="hand" aria-label="Kendi ıstakan"></div>
+  <div class="controls"><button id="sortSeries" class="sort">Seri diz</button><button id="sortPairs" class="sort">Çift diz</button><span class="gap"></span><button id="open101" class="open">Seri aç</button><button id="openPairs" class="open">Çift aç</button><button id="discard" class="gold">Taş at</button></div>
+ </div>
+ <div id="toast" class="toast" role="status"></div>
+</div>
+<div id="between" class="between hidden"><b id="betweenText"></b><div id="scores" class="scores"></div><button id="next" class="gold">Yeni el</button></div></section>
+</main><footer>YURDUMUZ KIRAATHANESİ · DOSTLUKLA OYNANIR</footer><script src="/socket.io/socket.io.js"></script><script src="/okey.js"></script><script src="/app.js"></script></body></html>
