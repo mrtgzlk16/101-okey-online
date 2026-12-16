@@ -50,6 +50,9 @@ function drawState(s){
  $("discard").disabled=!canAct||selected.size!==1;$("open101").disabled=!canAct;$("openPairs").disabled=!canAct||!!me?.opened;
  const best=bestFor(hand,s.okey),pairCount=OkeyCore.pairs(hand.filter(t=>!isInd(t,s)),s.okey).length;
  $("handInfo").innerHTML=`<span>Perlerin <b>${best.points}</b></span><span>Çiftlerin <b>${pairCount}</b></span>`;
+ const work=new Set(s.workable||[]);
+ $("layoff").disabled=!canAct;$("layoff").textContent=work.size?`İşle (${work.size})`:"İşle";
+ document.querySelectorAll("#hand .tile").forEach(el=>el.classList.toggle("workable",work.has(el.dataset.id)));
  $("open101").textContent=me?.opened?"Per indir":"Seri aç";
  $("turnInfo").textContent=s.status!=="playing"?"":!myTurn?(s.players.find(p=>p.isCurrent)?.name||"")+" oynuyor…":canAct?"Sıra sende: aç ya da taş at":"Sıra sende: taş çek";
  $("between").classList.toggle("hidden",s.status!=="between"&&s.status!=="finished");
@@ -75,6 +78,7 @@ $("openPairs").onclick=()=>{let ids=[...selected];
   if(ps.length*2>=me.hand.length)ps=ps.slice(0,-1);
   ids=ps.flat().map(t=>t.id);}
  emitAck("game:openPairs",ids,()=>{selected.clear();drawState(state)})};
+$("layoff").onclick=()=>{emitAck("game:layoffAuto",[...selected],()=>{selected.clear();drawState(state)})};
 $("sortSeries").onclick=()=>{const hand=myPlayer()?.hand;if(!hand)return;handOrder=OkeyCore.seriesRack(hand,state.okey,rackCols());selected.clear();drawState(state)};
 $("sortPairs").onclick=()=>{const hand=myPlayer()?.hand;if(!hand)return;arrangeRack(OkeyCore.pairs(hand,state.okey),hand)};
 window.addEventListener("resize",()=>{if(state&&state.status!=="waiting")drawState(state)});

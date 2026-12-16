@@ -89,3 +89,4 @@ body.in-game main{max-width:1280px;margin:0 auto;padding:0}
  #game .controls{margin-top:3px}
  #game .controls button{padding:6px 9px;font-size:10px}
 }
+#game .rack-cell .tile.workable{box-shadow:0 0 0 2px #3fc46b,0 0 10px #3fc46baa}

@@ -127,3 +127,18 @@ test("seri diz: hiçbir taş kaybolmaz veya iki kez dizilmez, yarım seriler yan
   const rack = OkeyCore.seriesRack(hand, okey, 22);
   assert.equal(rack.indexOf("Sarı3"), rack.indexOf("Sarı2") + 1);
 });
+
+const { planLayoffs } = require("../server");
+
+test("işle: zincirleme işlek taşları bulur, işlemeyeni ve okeyi elde bırakır", () => {
+  const room = { okey, indicator, tableMelds: [{ kind: "series", tiles: [tile("Sarı", 9), tile("Sarı", 10), tile("Sarı", 11)] }] };
+  const p = { opened: true, hand: [tile("Sarı", 7), tile("Sarı", 8), tile("Sarı", 12), tile("Mavi", 2), tile("Kırmızı", 5)] };
+  assert.deepEqual(planLayoffs(p, room).flatMap(x => x.tileIds).sort(), ["Sarı12", "Sarı7", "Sarı8"]);
+  assert.deepEqual(planLayoffs({ ...p, opened: false }, room), []);
+});
+
+test("işle: okey seçilirse işlenir, dolu gruba işlenmez", () => {
+  const room = { okey, indicator };
+  assert.equal(canExtendSeries({ kind: "series", tiles: [tile("Sarı", 9), tile("Sarı", 10), tile("Sarı", 11)] }, [tile("Kırmızı", 5)], room), true);
+  assert.equal(canExtendSeries({ kind: "series", tiles: ["Kırmızı","Sarı","Mavi","Siyah"].map(c => tile(c, 9)) }, [tile("Kırmızı", 5)], room), false);
+});

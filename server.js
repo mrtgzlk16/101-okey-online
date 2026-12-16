@@ -71,11 +71,12 @@ function groupPoints(tiles,okey) { return arrangeMeld(tiles,okey).points; }
 function canExtendSeries(meld,tiles,room){
  if(meld.kind!=="series"||tiles.length<1||tiles.length>2)return false;
  const okey=room.okey;
- if(tiles.some(t=>isOkey(t,okey)))return false;
  const norm=t=>t.falseJoker?{color:okey.color,n:okey.n}:t;
  const incoming=tiles.map(norm);
  if(!canGroup([...meld.tiles,...tiles],okey))return false;
  const cur=arrangeMeld(meld.tiles,okey);
+ // Okey de işlenebilir: per, okeyle birlikte aynı türde (seri ya da grup) geçerli kalmalı.
+ if(tiles.some(t=>isOkey(t,okey)))return arrangeMeld([...meld.tiles,...tiles],okey).kind===cur.kind;
  const i=cur.tiles.findIndex(t=>!isOkey(t,okey));if(i<0)return false;
  const first=norm(cur.tiles[i]);
  const asSet=incoming.every(t=>t.n===first.n)&&cur.kind==="set";
@@ -117,12 +118,34 @@ function scorePenalty(kind, discardedOkey) {
   const base={normal:1,okey:2,hand:2,pair:2}[kind] ?? 1;
   return discardedOkey ? base*2 : base;
 }
+// Oyuncunun elindeki işlek taşları bulur: [{meldIndex,tileIds}]. Okeyi kendiliğinden harcamaz, atmak için bir taş bırakır.
+function planLayoffs(p,room,onlyIds){
+  if(!p||!p.opened)return [];
+  const melds=room.tableMelds.map(m=>({kind:m.kind,tiles:m.tiles.slice()}));
+  let pool=p.hand.filter(t=>onlyIds?onlyIds.includes(t.id):!isOkey(t,room.okey));
+  let left=p.hand.length;const plan=[];
+  const take=(meldIndex,tiles)=>{plan.push({meldIndex,tileIds:tiles.map(t=>t.id)});melds[meldIndex].tiles.push(...tiles);pool=pool.filter(t=>!tiles.includes(t));left-=tiles.length;};
+  for(let moved=true;moved;){
+    moved=false;
+    for(let i=0;i<melds.length&&!moved;i++){
+      if(melds[i].kind!=="series"||left<2)continue;
+      const t=pool.find(t=>canExtendSeries(melds[i],[t],room));
+      if(t){take(i,[t]);moved=true;}
+    }
+  }
+  const pi=melds.findIndex(m=>m.kind==="pair");
+  if(pi>=0)for(const pair of findPairs(pool.filter(t=>!isIndicator(t,room)),room.okey)){
+    if(left<3)break;take(pi,pair);
+  }
+  return plan;
+}
 function snapshot(room,viewerId) {
   const me=room.players.find(p=>p.id===viewerId);
   return {
     code:room.code,status:room.status,ownerId:room.ownerId,turn:room.turn,settings:room.settings,handNumber:room.handNumber||1,
     indicator:room.indicator,okey:room.okey,lastOpenTotal:room.lastOpenTotal||0,lastPairCount:room.lastPairCount||0,discardTop:room.discard.at(-1)||null,lastDiscards:room.lastDiscards||[null,null,null,null],
     drawCount:room.deck.length,notice:room.notice,winner:room.winner,scoreRows:scoreRows(room),handNumber:room.handNumber,lastHandResult:room.lastHandResult,
+    workable:me?planLayoffs(me,room).flatMap(x=>x.tileIds):[],
     tableMelds:room.tableMelds.map(m=>({owner:m.owner,kind:m.kind,tiles:m.kind==="series"?arrangeMeld(m.tiles,room.okey).tiles:m.tiles})),
     players:room.players.map((p,i)=>({
       id:p.id,name:p.name,isBot:p.isBot,points:p.points,handCount:p.hand.length,
@@ -369,6 +392,16 @@ io.on("connection",socket=>{
     if(tiles.length>=p.hand.length)return cb({ok:false,error:"Bitmek için atacak bir taşın kalmalı."});
     meld.tiles.push(...tiles);p.hand=p.hand.filter(t=>!tileIds.includes(t.id));sortHand(p.hand,room.okey);room.notice=p.name+" masaya "+tiles.length+" taş işledi.";emitRoom(room);cb({ok:true});
   });
+  on("game:layoffAuto",(tileIds,cb=()=>{})=>{
+    const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
+    const p=current(room);if(!canAct(room,p))return cb({ok:false,error:"Önce taş çekmelisin."});if(!p.opened)return cb({ok:false,error:"Taş işlemek için önce açmış olmalısın."});
+    const only=Array.isArray(tileIds)&&tileIds.length?tileIds:null;
+    if(only&&only.length>=p.hand.length)return cb({ok:false,error:"Bitmek için atacak bir taşın kalmalı."});
+    const plan=planLayoffs(p,room,only),ids=plan.flatMap(x=>x.tileIds);
+    if(!ids.length||(only&&ids.length!==new Set(only).size))return cb({ok:false,error:only?"Seçtiğin taşlar masadaki perlere işlenmiyor.":"Elinde işlek taş yok."});
+    for(const step of plan){room.tableMelds[step.meldIndex].tiles.push(...p.hand.filter(t=>step.tileIds.includes(t.id)));p.hand=p.hand.filter(t=>!step.tileIds.includes(t.id));}
+    room.notice=p.name+" masaya "+ids.length+" taş işledi.";emitRoom(room);cb({ok:true});
+  });
   on("game:discard",(tileId,cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
     const p=current(room);const openingDiscard=room.firstDiscardPending&&!p.drew;if(!p.drew&&!openingDiscard)return cb({ok:false,error:"Önce taş çekmelisin."});if(p.mustOpenAfterSideDraw&&!p.opened)return cb({ok:false,error:"Yandan aldığın taşı kullanarak önce seri veya çift açmalısın; açmadan taş atamazsın."});
@@ -405,4 +438,4 @@ function leave(socket){
 }
 if(require.main===module) server.listen(PORT,()=>console.log(`101 Okey Online v0.3 listening on ${PORT}`));
 
-module.exports={startHand,arrangeMeld,makeDeck,isOkey,isIndicator,valueOf,canGroup,canExtendSeries,isPair,partitionMelds,handValue,addPoints,scoreRows,finishHand};
+module.exports={planLayoffs,startHand,arrangeMeld,makeDeck,isOkey,isIndicator,valueOf,canGroup,canExtendSeries,isPair,partitionMelds,handValue,addPoints,scoreRows,finishHand};
