@@ -25,7 +25,7 @@ test("deste 106 taş üretir ve taş kimlikleri benzersizdir", () => {
 test("okey, gösterge ve sahte okey değerleri doğru ayrılır", () => {
   assert.equal(isOkey(tile("Mavi", 8), okey), true);
   assert.equal(isIndicator(tile("Mavi", 7), room), true);
-  assert.equal(valueOf({ falseJoker: true }, okey), 7);
+  assert.equal(valueOf({ falseJoker: true }, okey), 8);
 });
 
 test("geçerli seri ve aynı sayı grupları kabul edilir", () => {
@@ -41,6 +41,7 @@ test("çift yalnızca aynı renk ve sayıdaki iki normal taştır", () => {
   assert.equal(isPair(tile("Sarı", 11), tile("Sarı", 11)), true);
   assert.equal(isPair(tile("Sarı", 11), tile("Mavi", 11)), false);
   assert.equal(isPair(tile("Sarı", 11), { ...tile("Sarı", 11), falseJoker: true }), false);
+  assert.equal(isPair(tile("Sarı", 11), tile("Mavi", 8), okey), true);
 });
 
 test("seri başına ve sonuna taş işlenebilir; araya taş sokulamaz", () => {

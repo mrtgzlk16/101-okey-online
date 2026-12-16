@@ -11,12 +11,12 @@ test("deste 106 taş içerir", () => {
   assert.equal(makeDeck().length, 106);
 });
 
-test("sahte okey gösterge taşının değerini alır", () => {
-  assert.equal(valueOf(fake, okey), 4);
+test("sahte okey, okey taşının değerini alır", () => {
+  assert.equal(valueOf(fake, okey), 5);
 });
 
-test("sahte okey gösterge taşı gibi aynı renk serisine katılabilir", () => {
-  assert.equal(canGroup([tile("Kırmızı", 2), fake, tile("Kırmızı", 5)], okey), true);
+test("sahte okey, okey taşının yerinde seriye katılır", () => {
+  assert.equal(canGroup([fake, tile("Kırmızı", 6), tile("Kırmızı", 7)], okey), true);
 });
 
 test("sahte okey çift açılışında gerçek çift taşı sayılmaz", () => {
@@ -70,4 +70,32 @@ test("eşli oyunda kazananın takım arkadaşı rakip cezası almaz", () => {
   };
   finishHand(room, room.players[0], "normal", tile("Sarı", 1));
   assert.deepEqual(scoreRows(room).map(x => x.points), [-101, 15]);
+});
+
+const { arrangeMeld, canExtendSeries, startHand } = require("../server");
+
+test("perdeki okey, yerine geçtiği taşın puanını alır", () => {
+  assert.equal(arrangeMeld([tile("Sarı", 8), tile("Sarı", 9), tile("Kırmızı", 5)], okey).points, 27);
+  assert.equal(arrangeMeld([tile("Sarı", 9), tile("Mavi", 9), tile("Kırmızı", 5)], okey).points, 27);
+});
+
+test("üçlü aynı sayı grubuna dördüncü renk işlenir, aynı renk işlenmez", () => {
+  const room = { okey, indicator };
+  const meld = { kind: "series", tiles: [tile("Kırmızı", 9), tile("Sarı", 9), tile("Mavi", 9)] };
+  assert.equal(canExtendSeries(meld, [tile("Siyah", 9)], room), true);
+  assert.equal(canExtendSeries(meld, [tile("Sarı", 9)], room), false);
+});
+
+test("gösterge taşı destenin son taşıdır", () => {
+  const room = { players: [{}, {}, {}, {}] };
+  startHand(room);
+  assert.equal(room.deck[0].id, room.indicator.id);
+});
+
+test("yalnızca bitiren açmışsa okeyle bitişte rakiplere 4 kat yazılır", () => {
+  const p = id => ({ id, name: id, opened: false, hand: [], points: 0 });
+  const room = { settings: { gameMode: "solo" }, players: ["a","b","c","d"].map(p), handNumber: 1, okey };
+  room.players[0].opened = true;
+  finishHand(room, room.players[0], "normal", tile("Kırmızı", 5));
+  assert.deepEqual(room.players.map(x => x.points), [-202, 808, 808, 808]);
 });
