@@ -1,0 +1,92 @@
+/* Oyun masası (101 Okey Plus düzeni): üstte rakipler, ortada açılan taşlar, altta ıstaka */
+body.in-game{overflow-x:hidden}
+body.in-game header,body.in-game footer{display:none}
+body.in-game main{max-width:1280px;margin:0 auto;padding:0}
+#game .table{position:relative;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;gap:6px;padding:6px max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));background:radial-gradient(ellipse at 50% 35%,#1d6b8c,#0f4660 55%,#092c3e);font-family:system-ui,sans-serif}
+#game .topbar{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;color:#f1d49a;letter-spacing:1px}
+#game .tname{font-weight:800}
+#game .opening-guide{margin:0;font-size:10px;letter-spacing:0;text-align:center}
+#game .opponents{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+#game .opp{display:flex;align-items:center;justify-content:center;gap:8px;background:#06222fcc;border:1px solid #6fb0c655;border-radius:999px;padding:5px 8px;font-size:11px;min-width:0}
+#game .opp.active{border-color:#f0d79d;box-shadow:0 0 12px #f0d79d88}
+#game .opp .av{flex:0 0 auto;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#f2d99f,#b58b46);color:#1b2c20;font-weight:900}
+#game .opp .who{min-width:0}
+#game .opp .who b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#game .opp .who small{color:#f0d79d}
+#game .board{flex:1;display:grid;grid-template-columns:76px 1fr 76px;gap:6px;min-height:170px}
+#game .side{display:flex;flex-direction:column;justify-content:space-between;gap:6px}
+#game .dslot{min-height:82px;border:1px dashed #9fd0df88;background:#06222f88;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:5px 2px;color:#cfe4ea;touch-action:none}
+#game .dslot small{font:700 8px system-ui}
+#game .dslot span{display:grid;place-items:center;min-height:46px}
+#game .dslot.mine{border-color:#f0d79d}
+#game #drawDiscard:not(:disabled){border:1px solid #f0d79d}
+#game .opened{position:relative;border:1px solid #6fb0c655;border-radius:10px;background-color:#08364a99;background-image:linear-gradient(#ffffff09 1px,transparent 1px),linear-gradient(90deg,#ffffff09 1px,transparent 1px);background-size:26px 34px;padding:22px 6px 6px;min-width:0;overflow-y:auto}
+#game .opened-title{position:absolute;top:6px;left:0;right:0;text-align:center;font-size:9px;letter-spacing:3px;color:#9fd0df}
+#game .opened-empty{display:none;position:absolute;inset:0;place-items:center;text-align:center;padding:12px;font-size:11px;color:#9fd0df99}
+#game .melds:empty+.opened-empty{display:grid}
+#game .melds{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-content:flex-start;margin:0}
+#game .meld{background:#ffffff12;border:1px solid #ffffff25;border-radius:7px;padding:4px;font-size:8px;text-align:center}
+#game .meld-tiles{display:flex;gap:1px;margin-top:3px;justify-content:center;flex-wrap:wrap}
+#game .meld-tiles .face{width:23px;height:32px;font-size:12px}
+#game .deckrow{display:flex;align-items:center;justify-content:center;gap:10px}
+#game .pile{width:52px;height:64px;padding:2px;border-radius:6px;font:800 20px system-ui;display:grid;place-items:center;background:linear-gradient(145deg,#fff9e9,#e2d4b3);border:2px solid #bba777;color:#263c30}
+#game .pile small{font:700 7px system-ui}
+#game .pile:not(:disabled){box-shadow:0 0 12px #f0d79d}
+#game .okeybox span .face{width:38px;height:52px;font-size:19px}
+#game .status{min-width:0;max-width:420px;font-size:11px}
+#game .status b{color:#f0d79d}
+#game .notice{background:none;padding:2px 0;min-height:0;text-align:left;font-size:10px;color:#cfe4ea}
+#game .rackarea{background:linear-gradient(180deg,#06222fe6,#041923f2);border:1px solid #d5b477;border-radius:10px;padding:6px}
+#game .rackinfo{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:10px;color:#d3e3e2;margin-bottom:5px}
+#game #handInfo{display:flex;gap:6px}
+#game #handInfo span{background:#0d3b4e;border:1px solid #6fb0c655;border-radius:999px;padding:3px 9px}
+#game #handInfo b{color:#f0d79d;font-size:12px}
+#game #myPoints{color:#f0d79d;font-size:9px}
+#game .hand{display:grid;grid-template-columns:repeat(22,minmax(0,1fr));grid-template-rows:repeat(2,58px);gap:5px 0;width:100%;min-height:0;min-width:0;max-width:1180px;margin:0 auto;padding:7px 5px 9px;overflow:visible}
+#game .rack-cell{height:58px}
+#game .rack-cell .tile{width:min(42px,94%);height:54px;font-size:clamp(13px,1.6vw,21px)}
+#game .controls{display:flex;gap:6px;margin-top:6px;justify-content:center;flex-wrap:wrap}
+#game .controls .gap{flex:0 1 40px}
+#game .controls button{padding:10px 14px;font-size:12px;border-radius:9px}
+#game .controls .sort{background:linear-gradient(180deg,#2b88a8,#17576e);border-color:#6fb0c6}
+#game .controls .open{background:linear-gradient(180deg,#3f9b5a,#216336);border-color:#7cc593}
+#game .toast{position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:50;max-width:min(92vw,460px);background:#8d2525;color:#fff;border:1px solid #ffb3a3;border-radius:10px;padding:11px 16px;font-size:13px;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
+#game .toast.show{opacity:1}
+#game .between{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:40;width:min(92vw,520px);flex-direction:column;gap:12px;text-align:center;display:flex;background:#0b2a38f7;border:1px solid #f0d79d;box-shadow:0 12px 40px #000b;margin:0}
+#game .between .scores{margin:0;width:100%;flex-direction:column}
+@media(max-width:600px) and (orientation:portrait){
+ #game .tname{display:none}
+ #game .opp{flex-direction:column;gap:2px;border-radius:12px;padding:4px;text-align:center}
+ #game .opp .who{width:100%}
+ #game .board{grid-template-columns:54px 1fr 54px}
+ #game .dslot small{font-size:6px}
+ #game .deckrow{gap:6px}
+ #game .hand{grid-template-columns:repeat(11,minmax(0,1fr));grid-template-rows:repeat(4,46px);gap:3px 0;padding:6px 3px 8px}
+ #game .rack-cell{height:46px}
+ #game .rack-cell .tile{width:min(31px,96%);height:43px;font-size:15px}
+ #game .controls .gap{display:none}
+ #game .controls button{padding:10px 5px;font-size:11px;flex:1 1 28%}
+}
+@media(orientation:landscape) and (max-height:600px){
+ #game .table{gap:3px;padding-top:3px}
+ #game .topbar{display:none}
+ #game .opp{padding:2px 6px;font-size:9px}
+ #game .opp .av{width:20px;height:20px}
+ #game .board{min-height:96px;grid-template-columns:96px 1fr 96px}
+ #game .side{flex-direction:row;gap:3px}
+ #game .dslot{flex:1;min-height:0}
+ #game .dslot span{min-height:30px}
+ #game .dslot .face{width:24px;height:34px;font-size:12px}
+ #game .dslot small{font-size:6px}
+ #game .pile{width:42px;height:44px;font-size:15px}
+ #game .okeybox small{display:none}
+ #game .okeybox span .face{width:30px;height:42px;font-size:15px}
+ #game .rackarea{padding:3px}
+ #game .rackinfo{margin-bottom:2px;font-size:8px}
+ #game .hand{grid-template-rows:repeat(2,42px);gap:3px 0;padding:4px 3px 6px}
+ #game .rack-cell{height:42px}
+ #game .rack-cell .tile{height:39px}
+ #game .controls{margin-top:3px}
+ #game .controls button{padding:6px 9px;font-size:10px}
+}
+#game .rack-cell .tile.workable{box-shadow:0 0 0 2px #3fc46b,0 0 10px #3fc46baa}
