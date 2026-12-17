@@ -47,7 +47,8 @@ function drawState(s){
  const myTurn=!!s.players.find(p=>p.isCurrent&&p.hand),drew=!!me?.drew,initialDiscard=!!me?.initialDiscard;
  $("drawDeck").disabled=!myTurn||drew||initialDiscard||s.drawCount===0;$("drawDiscard").disabled=!myTurn||drew||initialDiscard||!s.discardTop;
  const canAct=myTurn&&(drew||initialDiscard);
- $("discard").disabled=!canAct||selected.size!==1;$("open101").disabled=!canAct;$("openPairs").disabled=!canAct||!!me?.opened;
+ $("discard").disabled=!canAct||selected.size!==1;$("open101").disabled=!canAct;$("openPairs").disabled=!canAct||(!!me?.opened&&!s.tableMelds.some(m=>m.kind==="pair"));
+ $("openPairs").textContent=me?.opened?"Çift indir":"Çift aç";
  const best=bestFor(hand,s.okey),pairCount=OkeyCore.pairs(hand.filter(t=>!isInd(t,s)),s.okey).length;
  $("handInfo").innerHTML=`<span>Perlerin <b>${best.points}</b></span><span>Çiftlerin <b>${pairCount}</b></span>`;
  const work=new Set(s.workable||[]);
@@ -67,11 +68,17 @@ $("drawDeck").onclick=()=>emitAck("game:draw","deck");$("drawDiscard").onclick=(
 $("discard").onclick=()=>{if(selected.size===1){const id=[...selected][0];emitAck("game:discard",id,()=>selected.clear())}};
 $("myDiscard").onclick=()=>$("discard").click();
 $("open101").onclick=()=>{let ids=[...selected];
+ if(!ids.length&&state.sideUse?.kind==="series"){emitAck("game:open",state.sideUse.ids,()=>{selected.clear();drawState(state)});return}
+ if(!ids.length&&state.sideUse?.kind==="pair"){toast("Yandan aldığın taşla çift oluyor: Çift indir'e bas.");return}
  if(!ids.length){const me=myPlayer(),best=OkeyCore.bestOpening(me.hand,state.okey),need=me.opened?1:openTarget();
   if(best.points<need){toast(me.opened?"Elinde indirilecek per yok.":"Açmak için "+need+" lazım, elindeki perler "+best.points+" ediyor.");return}
   ids=best.groups.flat().map(t=>t.id);}
  emitAck("game:open",ids,()=>{selected.clear();drawState(state)})};
 $("openPairs").onclick=()=>{let ids=[...selected];
+ if(myPlayer()?.opened){
+  if(!ids.length){if(state.sideUse){if(state.sideUse.kind!=="pair"){toast("Yandan aldığın taşla per oluyor: Per indir'e bas.");return}ids=state.sideUse.ids}
+   else{const ps=OkeyCore.pairs(myPlayer().hand.filter(t=>!isInd(t,state)&&!(t.color===state.okey.color&&t.n===state.okey.n&&!t.falseJoker)),state.okey);if(!ps.length){toast("Elinde indirilecek çift yok.");return}ids=ps[0].map(t=>t.id)}}
+  emitAck("game:layoff",{meldIndex:state.tableMelds.findIndex(m=>m.kind==="pair"),tileIds:ids},()=>{selected.clear();drawState(state)});return}
  if(!ids.length){const me=myPlayer();let ps=OkeyCore.pairs(me.hand.filter(t=>!isInd(t,state)),state.okey);
   const need=state.settings?.scoringMode==="fold"&&state.lastPairCount?state.lastPairCount+1:5;
   if(ps.length<need){toast("Çift açmak için "+need+" çift lazım, elinde "+ps.length+" var.");return}

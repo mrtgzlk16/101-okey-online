@@ -142,3 +142,15 @@ test("işle: okey seçilirse işlenir, dolu gruba işlenmez", () => {
   assert.equal(canExtendSeries({ kind: "series", tiles: [tile("Sarı", 9), tile("Sarı", 10), tile("Sarı", 11)] }, [tile("Kırmızı", 5)], room), true);
   assert.equal(canExtendSeries({ kind: "series", tiles: ["Kırmızı","Sarı","Mavi","Siyah"].map(c => tile(c, 9)) }, [tile("Kırmızı", 5)], room), false);
 });
+
+const { findSideUse } = require("../server");
+
+test("açmış oyuncu yandaki taşı yalnızca per ya da çift oluyorsa alabilir", () => {
+  const room = { okey, indicator, tableMelds: [] };
+  const p = { opened: true, openType: "series", hand: [tile("Sarı", 6), tile("Sarı", 7), tile("Mavi", 2), tile("Siyah", 11)] };
+  assert.equal(findSideUse(p, tile("Sarı", 8), room).kind, "series");
+  assert.equal(findSideUse(p, tile("Mavi", 10), room), null);
+  assert.equal(findSideUse(p, { ...tile("Siyah", 11), id: "x" }, room), null);
+  room.tableMelds.push({ kind: "pair", tiles: [] });
+  assert.equal(findSideUse(p, { ...tile("Siyah", 11), id: "x" }, room).kind, "pair");
+});

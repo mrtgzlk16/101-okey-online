@@ -139,12 +139,31 @@ function planLayoffs(p,room,onlyIds){
   }
   return plan;
 }
+// Açmış oyuncu yandaki taşla ne indirebilir? {kind:"series"|"pair", ids} ya da null. Atmak için bir taş kalmalı.
+function findSideUse(p,tile,room){
+  const rest=p.hand.filter(t=>t.id!==tile.id).sort((a,b)=>isOkey(a,room.okey)-isOkey(b,room.okey));
+  if(p.openType==="series"&&rest.length>=3){
+    let best=null;
+    for(let i=0;i<rest.length;i++)for(let j=i+1;j<rest.length;j++){
+      const g=[tile,rest[i],rest[j]];if(!canGroup(g,room.okey))continue;
+      const okeys=g.filter(t=>isOkey(t,room.okey)).length,points=groupPoints(g,room.okey);
+      if(!best||okeys<best.okeys||(okeys===best.okeys&&points>best.points))best={okeys,points,ids:g.map(t=>t.id)};
+    }
+    if(best)return {kind:"series",ids:best.ids};
+  }
+  if(rest.length>=2&&room.tableMelds.some(m=>m.kind==="pair")&&!isIndicator(tile,room)){
+    const mate=rest.find(t=>!isIndicator(t,room)&&isPair(tile,t,room.okey));
+    if(mate)return {kind:"pair",ids:[tile.id,mate.id]};
+  }
+  return null;
+}
 function snapshot(room,viewerId) {
   const me=room.players.find(p=>p.id===viewerId);
   return {
     code:room.code,status:room.status,ownerId:room.ownerId,turn:room.turn,settings:room.settings,handNumber:room.handNumber||1,
     indicator:room.indicator,okey:room.okey,lastOpenTotal:room.lastOpenTotal||0,lastPairCount:room.lastPairCount||0,discardTop:room.discard.at(-1)||null,lastDiscards:room.lastDiscards||[null,null,null,null],
     drawCount:room.deck.length,notice:room.notice,winner:room.winner,scoreRows:scoreRows(room),handNumber:room.handNumber,lastHandResult:room.lastHandResult,
+    sideUse:me?.mustUseTileId?findSideUse(me,me.hand.find(t=>t.id===me.mustUseTileId),room):null,
     workable:me?planLayoffs(me,room).flatMap(x=>x.tileIds):[],
     tableMelds:room.tableMelds.map(m=>({owner:m.owner,kind:m.kind,tiles:m.kind==="series"?arrangeMeld(m.tiles,room.okey).tiles:m.tiles})),
     players:room.players.map((p,i)=>({
@@ -172,7 +191,7 @@ function startHand(room) {
   deck.unshift(indicator);
   room.deck=deck;room.discard=[];room.lastDiscards=[null,null,null,null];room.tableMelds=[];room.turn=0;room.firstDiscardPending=true;room.lastOpenTotal=0;room.lastPairCount=0;room.pendingSidePenalty=null;
   room.players.forEach((p,i)=>{
-    p.hand=[];p.opened=false;p.openType=null;p.drew=false;p.mustOpenAfterSideDraw=false;
+    p.hand=[];p.opened=false;p.openType=null;p.drew=false;p.mustOpenAfterSideDraw=false;p.mustUseTileId=null;
     for(let j=0;j<(i===0?22:21);j++)p.hand.push(room.deck.pop());
     sortHand(p.hand,room.okey);
   });
@@ -347,20 +366,23 @@ io.on("connection",socket=>{
       if(!room.discard.length)return cb({ok:false,error:"Yandan alınacak taş yok."});
       const candidate=room.discard[room.discard.length-1];
       const possibleHand=[...p.hand,candidate];
-      if(!canOpenSeriesWithHand(possibleHand,room)&&!canOpenPairsWithHand(possibleHand,room))
+      if(p.opened){if(!findSideUse(p,candidate,room))return cb({ok:false,error:"Bu taşla per ya da çift yapamıyorsun, yandan alamazsın."});}
+      else if(!canOpenSeriesWithHand(possibleHand,room)&&!canOpenPairsWithHand(possibleHand,room))
         return cb({ok:false,error:"Yandan taş alabilmek için bu taşla 101 seri veya geçerli çift açabilecek durumda olmalısın."});
       tile=room.discard.pop();room.lastDiscards[(room.turn+3)%4]=null;
       const pending=room.pendingSidePenalty;
       if(pending){const isOkeyTile=isOkey(pending.tile,room.okey);const multiplier=(p.openType==="pairs"||pending.pairDiscard)?20:10;const penalty=isOkeyTile?101:valueOf(pending.tile,room.okey)*multiplier;addPoints(room,pending.discarderIndex,penalty);room.notice=room.players[pending.discarderIndex].name+" attığı taş alındığı için "+penalty+" ceza aldı.";room.pendingSidePenalty=null;}
     }else tile=room.deck.pop();
     if(!tile)return cb({ok:false,error:"Buradan taş çekilemiyor."});
-    p.hand.push(tile);p.drew=true;p.mustOpenAfterSideDraw=source==="discard";sortHand(p.hand,room.okey);emitRoom(room);cb({ok:true});
+    p.hand.push(tile);p.drew=true;p.mustOpenAfterSideDraw=source==="discard";p.mustUseTileId=source==="discard"&&p.opened?tile.id:null;sortHand(p.hand,room.okey);emitRoom(room);cb({ok:true});
   });
   on("game:open",(groups,cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Sıra sende değil."});
     const p=current(room);if(!canAct(room,p))return cb({ok:false,error:"Önce taş çekmelisin."});if(p.opened&&p.openType==="pairs")return cb({ok:false,error:"Çift açan oyuncu seri açamaz."});
     const result=validateOpen(p,groups,room);if(!result.ok)return cb(result);
     if(result.ids.length>=p.hand.length)return cb({ok:false,error:"Bitmek için atacak bir taşın kalmalı."});
+    if(p.mustUseTileId&&!result.ids.includes(p.mustUseTileId))return cb({ok:false,error:"Önce yandan aldığın taşı bir per içinde indirmelisin."});
+    p.mustUseTileId=null;
     if(!p.opened){const openingTotal=result.resolved.reduce((sum,g)=>sum+groupPoints(g,room.okey),0);room.lastOpenTotal=openingTotal;if(openingTotal>=153)addPoints(room,room.players.indexOf(p),-101);}
     p.opened=true;p.mustOpenAfterSideDraw=false;p.openType="series";
     p.hand=p.hand.filter(t=>!result.ids.includes(t.id));
@@ -390,11 +412,14 @@ io.on("connection",socket=>{
     if(meld.kind==="pair"){if(tiles.length!==2||!isPair(tiles[0],tiles[1],room.okey)||isIndicator(tiles[0],room)||isIndicator(tiles[1],room))return cb({ok:false,error:"Çiftlere yalnızca birbirinin eşi olan iki taş işleyebilirsin."});}
     else if(!canExtendSeries(meld,tiles,room))return cb({ok:false,error:"Seriye yalnızca başından veya sonundan yan yana en fazla iki uygun taş ekleyebilirsin."});
     if(tiles.length>=p.hand.length)return cb({ok:false,error:"Bitmek için atacak bir taşın kalmalı."});
+    if(p.mustUseTileId&&(meld.kind!=="pair"||!tileIds.includes(p.mustUseTileId)))return cb({ok:false,error:"Önce yandan aldığın taşla per ya da çift indirmelisin."});
+    p.mustUseTileId=null;
     meld.tiles.push(...tiles);p.hand=p.hand.filter(t=>!tileIds.includes(t.id));sortHand(p.hand,room.okey);room.notice=p.name+" masaya "+tiles.length+" taş işledi.";emitRoom(room);cb({ok:true});
   });
   on("game:layoffAuto",(tileIds,cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
     const p=current(room);if(!canAct(room,p))return cb({ok:false,error:"Önce taş çekmelisin."});if(!p.opened)return cb({ok:false,error:"Taş işlemek için önce açmış olmalısın."});
+    if(p.mustUseTileId)return cb({ok:false,error:"Önce yandan aldığın taşla per ya da çift indirmelisin."});
     const only=Array.isArray(tileIds)&&tileIds.length?tileIds:null;
     if(only&&only.length>=p.hand.length)return cb({ok:false,error:"Bitmek için atacak bir taşın kalmalı."});
     const plan=planLayoffs(p,room,only),ids=plan.flatMap(x=>x.tileIds);
@@ -405,6 +430,7 @@ io.on("connection",socket=>{
   on("game:discard",(tileId,cb=()=>{})=>{
     const room=getRoom(socket);if(!room||room.status!=="playing"||!isCurrentHuman(room,socket))return cb({ok:false,error:"Şu anda sıra sende değil."});
     const p=current(room);const openingDiscard=room.firstDiscardPending&&!p.drew;if(!p.drew&&!openingDiscard)return cb({ok:false,error:"Önce taş çekmelisin."});if(p.mustOpenAfterSideDraw&&!p.opened)return cb({ok:false,error:"Yandan aldığın taşı kullanarak önce seri veya çift açmalısın; açmadan taş atamazsın."});
+    if(p.mustUseTileId)return cb({ok:false,error:"Yandan aldığın taşla per ya da çift indirmeden taş atamazsın."});
     const tile=p.hand.find(t=>t.id===tileId);if(!tile)return cb({ok:false,error:"Bu taş elinde yok."});
     p.hand=p.hand.filter(t=>t.id!==tileId);p.mustOpenAfterSideDraw=false;room.pendingSidePenalty={discarderIndex:room.turn,tile,pairDiscard:p.openType==="pairs"};room.discard.push(tile);room.lastDiscards[room.turn]=tile;p.drew=false;if(openingDiscard)room.firstDiscardPending=false;
     if(p.hand.length===0)finishHand(room,p,p.openType==="pairs"?"pair":p.opened?"normal":"hand",tile);
@@ -438,4 +464,4 @@ function leave(socket){
 }
 if(require.main===module) server.listen(PORT,()=>console.log(`101 Okey Online v0.3 listening on ${PORT}`));
 
-module.exports={planLayoffs,startHand,arrangeMeld,makeDeck,isOkey,isIndicator,valueOf,canGroup,canExtendSeries,isPair,partitionMelds,handValue,addPoints,scoreRows,finishHand};
+module.exports={findSideUse,planLayoffs,startHand,arrangeMeld,makeDeck,isOkey,isIndicator,valueOf,canGroup,canExtendSeries,isPair,partitionMelds,handValue,addPoints,scoreRows,finishHand};
